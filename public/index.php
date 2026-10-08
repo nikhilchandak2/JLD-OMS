@@ -45,6 +45,7 @@ $database = new Database();
 $app->setDatabase($database);
 
 \App\Support\CrmSchemaEnsure::apply();
+\App\Support\PayrollSchemaEnsure::apply();
 
 // Set up router
 $router = new Router();
@@ -367,6 +368,23 @@ $router->group('/api', function($router) {
         $router->post('/data-feeds/aliases', 'DataFeedController@createAlias');
         $router->put('/data-feeds/{id}', 'DataFeedController@updateFeed');
 
+        $router->get('/payroll/dashboard', 'PayrollController@dashboard');
+        $router->get('/payroll/establishment', 'PayrollController@establishment');
+        $router->put('/payroll/establishment', 'PayrollController@saveEstablishment');
+        $router->get('/payroll/rules', 'PayrollController@rules');
+        $router->put('/payroll/rules/{id}', 'PayrollController@updateRule');
+        $router->get('/payroll/employees', 'PayrollEmployeeController@index');
+        $router->post('/payroll/employees', 'PayrollEmployeeController@create');
+        $router->get('/payroll/employees/{id}', 'PayrollEmployeeController@show');
+        $router->put('/payroll/employees/{id}', 'PayrollEmployeeController@update');
+        $router->post('/payroll/employees/{id}/salary', 'PayrollEmployeeController@saveSalary');
+        $router->get('/payroll/runs', 'PayrollRunController@index');
+        $router->post('/payroll/runs', 'PayrollRunController@create');
+        $router->get('/payroll/runs/{id}/payslips/{employeeId}', 'PayrollRunController@payslip');
+        $router->post('/payroll/runs/{id}/process', 'PayrollRunController@process');
+        $router->post('/payroll/runs/{id}/lock', 'PayrollRunController@lock');
+        $router->get('/payroll/runs/{id}', 'PayrollRunController@show');
+
     }, [new AuthMiddleware()]);
 });
 
@@ -431,6 +449,15 @@ $router->get('/crm/escalations', 'WebController@crmEscalations');
 $router->get('/crm/forecasts', 'WebController@crmForecasts');
 $router->get('/crm/forecasts/actuals', 'WebController@crmForecastActuals');
 $router->get('/crm/pipeline', 'WebController@crmPipeline');
+$router->get('/payroll/employees/{id}', 'WebController@payrollEmployeeDetail');
+$router->get('/payroll/employees', 'WebController@payrollEmployees');
+$router->get('/payroll/runs/{id}/payslips/{employeeId}', 'WebController@payrollPayslip');
+$router->get('/payroll/runs/{id}', 'WebController@payrollRunDetail');
+$router->get('/payroll/runs', 'WebController@payrollRuns');
+$router->get('/payroll/establishments', 'WebController@payrollEstablishments');
+$router->get('/payroll/rules', 'WebController@payrollRules');
+$router->get('/payroll', 'WebController@payroll');
+
 $router->get('/data-feeds', 'WebController@dataFeeds');
 $router->get('/data-feeds/upload', 'WebController@dataFeedsUpload');
 $router->get('/data-feeds/unmatched', 'WebController@dataFeedsUnmatched');

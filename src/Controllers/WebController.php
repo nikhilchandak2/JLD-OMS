@@ -902,6 +902,64 @@ class WebController
         $this->renderDataFeedPage('data-feeds/unmatched', 'Unmatched parties');
     }
 
+    public function payroll(): void
+    {
+        $this->renderPayrollPage('payroll/index', 'Payroll');
+    }
+
+    public function payrollEmployees(): void
+    {
+        $this->renderPayrollPage('payroll/employees', 'Employees');
+    }
+
+    public function payrollEmployeeDetail(string $id): void
+    {
+        $this->renderPayrollPage('payroll/employee-detail', 'Employee', ['employee_id' => (int)$id]);
+    }
+
+    public function payrollRuns(): void
+    {
+        $this->renderPayrollPage('payroll/runs', 'Payroll runs');
+    }
+
+    public function payrollRunDetail(string $id): void
+    {
+        $this->renderPayrollPage('payroll/run-detail', 'Payroll run', ['run_id' => (int)$id]);
+    }
+
+    public function payrollPayslip(string $runId, string $employeeId): void
+    {
+        $this->renderPayrollPage('payroll/payslip', 'Payslip', [
+            'run_id' => (int)$runId,
+            'employee_id' => (int)$employeeId,
+        ]);
+    }
+
+    public function payrollEstablishments(): void
+    {
+        $this->renderPayrollPage('payroll/establishments', 'Establishments');
+    }
+
+    public function payrollRules(): void
+    {
+        $this->renderPayrollPage('payroll/rules', 'Statutory rules', ['can_edit_rules' => $this->authService->hasRole('admin')]);
+    }
+
+    private function renderPayrollPage(string $template, string $title, array $extra = []): void
+    {
+        $this->requireAuth();
+        if (!$this->authService->hasAnyRole(['admin', 'accounts'])) {
+            http_response_code(403);
+            $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Payroll access required']);
+            return;
+        }
+        $this->renderTemplate($template, array_merge([
+            'title' => $title,
+            'user' => $this->authService->getCurrentUser(),
+            'csrf_token' => CsrfMiddleware::getToken(),
+        ], $extra));
+    }
+
     private function renderDataFeedPage(string $template, string $title, array $extra = []): void
     {
         $this->requireAuth();

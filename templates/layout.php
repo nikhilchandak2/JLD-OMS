@@ -1080,21 +1080,24 @@
     $canCrm = in_array($r, ['admin', 'crm', 'entry', 'sales', 'marketing']);
     $canPartyMgmt = in_array($r, ['admin', 'accounts', 'entry', 'crm', 'sales', 'marketing']);
     $canProducts = in_array($r, ['admin', 'accounts', 'entry']);
+    $canPayroll = in_array($r, ['admin', 'accounts']);
     $reqUri = $_SERVER['REQUEST_URI'] ?? '';
     $reqPath = parse_url($reqUri, PHP_URL_PATH) ?: $reqUri;
+    $payrollSectionActive = strpos($reqPath, '/payroll') === 0;
     $ordersSectionActive = (
         (strpos($reqPath, '/orders') === 0) ||
         (strpos($reqPath, '/dispatch') === 0) ||
         (strpos($reqPath, '/reports') === 0)
     );
+    $showCompanySwitcher = $ordersSectionActive || $payrollSectionActive;
     ?>
     <!-- Top header bar menu -->
     <nav class="navbar navbar-expand-lg border-bottom app-topbar" style="background: var(--jld-white) !important;">
         <div class="container-fluid px-2 px-md-3">
             <div class="app-topbar-actions order-1 order-lg-3 ms-auto">
-                <?php if (!empty($companies_list) && $ordersSectionActive): ?>
+                <?php if (!empty($companies_list) && $showCompanySwitcher): ?>
                 <div class="nav-item dropdown">
-                    <a class="nav-link dropdown-toggle text-primary fw-medium py-1 px-2" href="#" role="button" data-bs-toggle="dropdown" id="companySwitcherBtn" title="Switch company (Orders section)">
+                    <a class="nav-link dropdown-toggle text-primary fw-medium py-1 px-2" href="#" role="button" data-bs-toggle="dropdown" id="companySwitcherBtn" title="Switch company">
                         <i class="bi bi-building"></i><span class="d-none d-md-inline ms-1"><?= htmlspecialchars($active_company['name'] ?? 'Select company') ?></span>
                     </a>
                     <ul class="dropdown-menu dropdown-menu-end" id="companySwitcherMenu">
@@ -1263,6 +1266,21 @@
                             <li><a class="dropdown-item <?= strpos($reqUri, '/crm/escalations') === 0 ? 'active' : '' ?>" href="/crm/escalations"><i class="bi bi-exclamation-octagon"></i> Escalation inbox</a></li>
                             <?php endif; ?>
                             <li><a class="dropdown-item <?= strpos($reqUri, '/data-feeds') === 0 ? 'active' : '' ?>" href="/data-feeds"><i class="bi bi-cloud-arrow-up"></i> Data feeds</a></li>
+                        </ul>
+                    </li>
+                    <?php endif; ?>
+
+                    <?php if ($canPayroll): ?>
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle <?= $payrollSectionActive ? 'active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="bi bi-cash-stack"></i> Payroll
+                        </a>
+                        <ul class="dropdown-menu">
+                            <li><a class="dropdown-item <?= ($reqPath === '/payroll' || $reqPath === '/payroll/') ? 'active' : '' ?>" href="/payroll"><i class="bi bi-speedometer2"></i> Overview</a></li>
+                            <li><a class="dropdown-item <?= strpos($reqPath, '/payroll/employees') === 0 ? 'active' : '' ?>" href="/payroll/employees"><i class="bi bi-people"></i> Employees</a></li>
+                            <li><a class="dropdown-item <?= strpos($reqPath, '/payroll/runs') === 0 ? 'active' : '' ?>" href="/payroll/runs"><i class="bi bi-calendar3"></i> Monthly runs</a></li>
+                            <li><a class="dropdown-item <?= strpos($reqPath, '/payroll/establishments') === 0 ? 'active' : '' ?>" href="/payroll/establishments"><i class="bi bi-building"></i> Establishments</a></li>
+                            <li><a class="dropdown-item <?= strpos($reqPath, '/payroll/rules') === 0 ? 'active' : '' ?>" href="/payroll/rules"><i class="bi bi-journal-text"></i> Statutory rules</a></li>
                         </ul>
                     </li>
                     <?php endif; ?>

@@ -97,6 +97,7 @@ $incremental = [
     'handoff_packets' => '053_handoff_packets.sql',
     'party_handover_notes' => '054_handover_notes.sql',
     'pipeline_deal_snapshot' => '055_pipeline_dashboard.sql',
+    'payroll_establishments' => '057_payroll.sql',
 ];
 foreach ($incremental as $marker => $file) {
     $missing = $pdo->query("SHOW TABLES LIKE '{$marker}'")->fetch() === false;
@@ -115,4 +116,10 @@ $demoFlag = $flagsTable
     : false;
 if ($demoFlag === false) {
     $applySqlFile($pdo, $migrationsDir . '/056_deactivate_demo_companies.sql');
+}
+
+try {
+    \App\Support\PayrollSchemaEnsure::apply();
+} catch (Throwable $e) {
+    fwrite(STDERR, 'PayrollSchemaEnsure: ' . $e->getMessage() . "\n");
 }
