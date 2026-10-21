@@ -1,10 +1,10 @@
 <div class="page-header d-flex justify-content-between align-items-start flex-wrap gap-2">
     <div>
         <h1 class="page-title" id="runTitle">Payroll run</h1>
-        <p class="page-subtitle mb-0" id="runHint">Enter OT hours and LOP days, then process. Re-process is allowed until the run is locked.</p>
+        <p class="page-subtitle mb-0" id="runHint">Employees and statutory amounts (DA, PF, ESI, gratuity, bonus) are calculated from saved salaries and the latest government rules. Enter OT or LOP only if this month is different, then recalculate.</p>
     </div>
     <div class="d-flex gap-2">
-        <button type="button" class="btn btn-primary" id="btnProcess" onclick="payrollProcessRun()">Process</button>
+        <button type="button" class="btn btn-primary" id="btnProcess" onclick="payrollProcessRun()">Recalculate</button>
         <button type="button" class="btn btn-outline-danger" id="btnLock" onclick="payrollLockRun()">Lock</button>
     </div>
 </div>
@@ -21,6 +21,7 @@
                     <th>Employee</th>
                     <th>OT hours</th>
                     <th>LOP days</th>
+                    <th>DA</th>
                     <th>Gross</th>
                     <th>PF</th>
                     <th>ESI</th>

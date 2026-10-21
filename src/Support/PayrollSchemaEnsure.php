@@ -26,6 +26,7 @@ class PayrollSchemaEnsure
             self::createTables($pdo);
             self::seedRules($pdo);
             self::seedEstablishments($pdo);
+            self::backfillCoverageFlags($pdo);
             TableSchema::forget();
         } catch (Throwable $e) {
             error_log('PayrollSchemaEnsure: ' . $e->getMessage());
@@ -95,18 +96,42 @@ class PayrollSchemaEnsure
 
         $insert = $pdo->prepare(
             'INSERT INTO payroll_establishments
-                (company_id, legal_form, establishment_type, state, da_mode, mw_industry, bonus_percent)
-             SELECT c.id, ?, ?, \'RJ\', \'percent\', ?, 8.33
+                (company_id, legal_form, establishment_type, state, da_mode, mw_industry, bonus_percent,
+                 pf_registered, esi_registered, gratuity_registered)
+             SELECT c.id, ?, ?, \'RJ\', \'percent\', ?, 8.33, 1, ?, 1
              FROM companies c
              LEFT JOIN payroll_establishments pe ON pe.company_id = c.id
              WHERE c.code = ? AND pe.id IS NULL'
         );
         foreach ($defaults as $code => [$legal, $type, $industry]) {
             try {
-                $insert->execute([$legal, $type, $industry, $code]);
+                $esi = $type === 'mine' ? 0 : 1;
+                $insert->execute([$legal, $type, $industry, $esi, $code]);
             } catch (Throwable $e) {
                 error_log('PayrollSchemaEnsure establishment seed: ' . $e->getMessage());
             }
+        }
+    }
+
+    /**
+     * Rows created before coverage defaults existed were all-zero, so a run
+     * calculated gross only. Flip those never-configured rows on.
+     */
+    private static function backfillCoverageFlags(\PDO $pdo): void
+    {
+        if (!self::tableExists($pdo, 'payroll_establishments')) {
+            return;
+        }
+        try {
+            $pdo->exec(
+                "UPDATE payroll_establishments
+                 SET pf_registered = 1,
+                     gratuity_registered = 1,
+                     esi_registered = CASE WHEN establishment_type = 'mine' THEN esi_registered ELSE 1 END
+                 WHERE pf_registered = 0 AND esi_registered = 0 AND gratuity_registered = 0"
+            );
+        } catch (Throwable $e) {
+            error_log('PayrollSchemaEnsure coverage backfill: ' . $e->getMessage());
         }
     }
 

@@ -55,7 +55,15 @@ class PayrollStatutoryEngine
         $factor = $paidDays / $calendarDays;
 
         $basicFull = $this->money((float)($salary['basic'] ?? 0));
-        $daFull = $this->resolveDa($salary, $est, $rules);
+        $daResolved = $this->resolveDa($salary, $est, $rules);
+        $daFull = $daResolved['amount'];
+        if ($daFull > 0 && $daResolved['source'] !== 'employee') {
+            $reasons[] = sprintf(
+                'DA ₹%s applied from the establishment %s policy (latest government / company DA setting).',
+                number_format($daFull, 2),
+                $daResolved['source']
+            );
+        }
         $hraFull = $this->money((float)($salary['hra'] ?? 0));
         $conveyanceFull = $this->money((float)($salary['conveyance'] ?? 0));
         $retainingFull = $this->money((float)($salary['retaining_allowance'] ?? 0));
@@ -160,15 +168,18 @@ class PayrollStatutoryEngine
      * @param array<string,mixed> $est
      * @param array<string, array<string,mixed>> $rules
      */
-    private function resolveDa(array $salary, array $est, array $rules): float
+    /**
+     * @return array{amount:float,source:string}
+     */
+    private function resolveDa(array $salary, array $est, array $rules): array
     {
         if (array_key_exists('da', $salary) && $salary['da'] !== null && $salary['da'] !== '') {
-            return $this->money((float)$salary['da']);
+            return ['amount' => $this->money((float)$salary['da']), 'source' => 'employee'];
         }
         $mode = (string)($est['da_mode'] ?? 'percent');
         $basic = (float)($salary['basic'] ?? 0);
         if ($mode === 'fixed') {
-            return $this->money((float)($est['da_amount'] ?? 0));
+            return ['amount' => $this->money((float)($est['da_amount'] ?? 0)), 'source' => 'fixed'];
         }
         if ($mode === 'min_wage') {
             $mw = $rules['minimum_wage'] ?? [];
@@ -176,10 +187,16 @@ class PayrollStatutoryEngine
             if ($industry === 'mine') {
                 $industry = 'mining';
             }
-            return $this->money((float)($mw[$industry] ?? $mw['commercial'] ?? 0));
+            return [
+                'amount' => $this->money((float)($mw[$industry] ?? $mw['commercial'] ?? 0)),
+                'source' => 'Rajasthan minimum-wage',
+            ];
         }
         $percent = (float)($est['da_percent'] ?? 0);
-        return $this->money($basic * $percent / 100);
+        return [
+            'amount' => $this->money($basic * $percent / 100),
+            'source' => sprintf('%.2f%% of basic', $percent),
+        ];
     }
 
     /**
@@ -239,13 +256,12 @@ class PayrollStatutoryEngine
         $zero = ['applicable' => false, 'employee' => 0.0, 'employer' => 0.0, 'eps' => 0.0, 'epf' => 0.0, 'edli' => 0.0, 'admin' => 0.0];
         $pf = $rules['pf'] ?? [];
         $threshold = (int)($pf['headcount_threshold'] ?? 20);
-        $registered = !empty($est['pf_registered']);
-        if (!$registered && $headcount < $threshold) {
-            $reasons[] = "PF not applicable: establishment is below {$threshold} employees and is not PF-registered.";
+        if ($this->flag($emp['pf_exempt'] ?? false)) {
+            $reasons[] = 'PF skipped: employee is marked PF-exempt.';
             return $zero;
         }
-        if (!empty($emp['pf_exempt'])) {
-            $reasons[] = 'PF skipped: employee is marked PF-exempt.';
+        if (!$this->pfCovered($emp, $est, $headcount, $threshold)) {
+            $reasons[] = "PF not applicable: establishment is below {$threshold} employees, has no PF code/UAN, and is not PF-registered.";
             return $zero;
         }
 
@@ -301,14 +317,13 @@ class PayrollStatutoryEngine
         $zero = ['applicable' => false, 'employee' => 0.0, 'employer' => 0.0];
         $esi = $rules['esi'] ?? [];
         $mineDefault = !empty($esi['applies_to_mine_by_default']);
-        if ($estType === 'mine' && empty($est['esi_override']) && !$mineDefault) {
+        if ($estType === 'mine' && !$this->flag($est['esi_override'] ?? false) && !$mineDefault) {
             $reasons[] = 'ESI not applicable: mines are outside ESI unless the establishment override is on (office/HQ staff).';
             return $zero;
         }
         $threshold = (int)($esi['headcount_threshold'] ?? 10);
-        $registered = !empty($est['esi_registered']);
-        if (!$registered && $headcount < $threshold) {
-            $reasons[] = "ESI not applicable: establishment is below {$threshold} employees and is not ESI-registered.";
+        if (!$this->esiCovered($emp, $est, $headcount, $estType, $threshold)) {
+            $reasons[] = "ESI not applicable: establishment is below {$threshold} employees, has no ESI code/ESIC number, and is not ESI-registered.";
             return $zero;
         }
 
@@ -347,7 +362,9 @@ class PayrollStatutoryEngine
     ): array {
         $g = $rules['gratuity'] ?? [];
         $threshold = (int)($g['headcount_threshold'] ?? 10);
-        $applicable = !empty($est['gratuity_registered']) || $headcount >= $threshold;
+        $applicable = $this->flag($est['gratuity_registered'] ?? false)
+            || $headcount >= $threshold
+            || in_array((string)($est['establishment_type'] ?? ''), ['factory', 'mine'], true);
         $join = (string)($emp['join_date'] ?? '');
         $years = $this->yearsOfService($join, $asOf);
         $type = (string)($emp['employment_type'] ?? 'permanent');
@@ -532,6 +549,46 @@ class PayrollStatutoryEngine
             'overtime_hint' => '',
             'reasons' => $reasons,
         ];
+    }
+
+    private function pfCovered(array $emp, array $est, int $headcount, int $threshold): bool
+    {
+        if ($this->flag($est['pf_registered'] ?? false)) {
+            return true;
+        }
+        if (trim((string)($est['pf_code'] ?? '')) !== '') {
+            return true;
+        }
+        if (trim((string)($emp['uan'] ?? '')) !== '') {
+            return true;
+        }
+        $type = (string)($est['establishment_type'] ?? '');
+        if ($type === 'factory' || $type === 'mine') {
+            return true;
+        }
+        return $headcount >= $threshold;
+    }
+
+    private function esiCovered(array $emp, array $est, int $headcount, string $estType, int $threshold): bool
+    {
+        if ($this->flag($est['esi_registered'] ?? false)) {
+            return true;
+        }
+        if (trim((string)($est['esi_code'] ?? '')) !== '') {
+            return true;
+        }
+        if (trim((string)($emp['esic_no'] ?? '')) !== '') {
+            return true;
+        }
+        if ($estType === 'factory') {
+            return true;
+        }
+        return $headcount >= $threshold;
+    }
+
+    private function flag(mixed $value): bool
+    {
+        return $value === true || $value === 1 || $value === '1' || $value === 'true';
     }
 
     private function money(float $value): float

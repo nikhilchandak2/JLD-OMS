@@ -2,12 +2,14 @@
 
 namespace App\Services;
 
+use App\Core\Database;
 use App\Repositories\PayrollEmployeeRepository;
 use App\Repositories\PayrollEstablishmentRepository;
 use App\Repositories\PayrollRunRepository;
 use App\Repositories\PayrollSalaryStructureRepository;
 use App\Repositories\PayrollStatutoryRuleRepository;
 use App\Support\CompanyContext;
+use App\Support\PayrollStatutoryDefaults;
 
 class PayrollService
 {
@@ -17,6 +19,7 @@ class PayrollService
     private PayrollSalaryStructureRepository $salaries;
     private PayrollStatutoryRuleRepository $rules;
     private PayrollRunRepository $runs;
+    private Database $database;
 
     public function __construct()
     {
@@ -26,6 +29,7 @@ class PayrollService
         $this->salaries = new PayrollSalaryStructureRepository();
         $this->rules = new PayrollStatutoryRuleRepository();
         $this->runs = new PayrollRunRepository();
+        $this->database = new Database();
     }
 
     /**
@@ -65,11 +69,10 @@ class PayrollService
         $companyId = $this->requireCompany($companyId);
         $row = $this->establishments->findByCompanyId($companyId);
         if (!$row) {
-            $row = $this->establishments->upsertForCompany($companyId, [
-                'legal_form' => 'company',
-                'establishment_type' => 'commercial',
-                'state' => 'RJ',
-            ]);
+            $row = $this->establishments->upsertForCompany(
+                $companyId,
+                PayrollStatutoryDefaults::establishmentDefaults('company', 'commercial')
+            );
         }
         return $row;
     }
@@ -95,6 +98,12 @@ class PayrollService
         if (!in_array($daMode, ['percent', 'fixed', 'min_wage'], true)) {
             throw new PayrollException('da_mode must be percent, fixed, or min_wage.');
         }
+        if (trim((string)($data['pf_code'] ?? '')) !== '') {
+            $data['pf_registered'] = true;
+        }
+        if (trim((string)($data['esi_code'] ?? '')) !== '') {
+            $data['esi_registered'] = true;
+        }
         return $this->establishments->upsertForCompany($companyId, $data);
     }
 
@@ -106,7 +115,20 @@ class PayrollService
     {
         $this->policy->assertCan($actor['role'] ?? null, PayrollPolicy::VIEW);
         $companyId = $this->requireCompany($companyId);
-        return $this->employees->listByCompany($companyId, false);
+        $rows = $this->employees->listByCompany($companyId, false);
+        $asOf = $this->currentPeriodEnd();
+        $est = $this->establishments->findByCompanyId($companyId);
+        $engine = $this->engineForDate($asOf);
+        $headcount = $this->employees->countCovered($companyId, $asOf);
+        foreach ($rows as &$row) {
+            $salary = $this->salaries->currentAsOf((int)$row['id'], $asOf);
+            $row['current_salary'] = $salary;
+            $row['statutory_preview'] = $salary
+                ? $this->previewFromEngine($engine, $est, $row, $salary, $asOf, $headcount)
+                : null;
+        }
+        unset($row);
+        return $rows;
     }
 
     /**
@@ -121,6 +143,13 @@ class PayrollService
             throw new PayrollException('Employee not found.');
         }
         $row['salary_structures'] = $this->salaries->listForEmployee($id);
+        $asOf = $this->currentPeriodEnd();
+        $salary = $this->salaries->currentAsOf($id, $asOf);
+        $est = $this->establishments->findByCompanyId((int)$row['company_id']);
+        $headcount = $this->employees->countCovered((int)$row['company_id'], $asOf);
+        $row['statutory_preview'] = $salary
+            ? $this->previewFromEngine($this->engineForDate($asOf), $est, $row, $salary, $asOf, $headcount)
+            : null;
         return $row;
     }
 
@@ -134,16 +163,23 @@ class PayrollService
         $this->policy->assertCan($actor['role'] ?? null, PayrollPolicy::EDIT);
         $companyId = $this->requireCompany($companyId);
         $payload = $this->normaliseEmployee($data, $companyId);
+        $salary = $this->requireSalary($data['salary'] ?? null);
+        $this->database->beginTransaction();
         try {
-            $employee = $this->employees->create($payload);
-        } catch (\PDOException $e) {
-            if (stripos($e->getMessage(), 'Duplicate') !== false) {
-                throw new PayrollException('That employee code is already in use for this company.');
+            try {
+                $employee = $this->employees->create($payload);
+            } catch (\PDOException $e) {
+                if (stripos($e->getMessage(), 'Duplicate') !== false) {
+                    throw new PayrollException('That employee code is already in use for this company.');
+                }
+                throw $e;
             }
+            $salary['effective_from'] = $salary['effective_from'] ?? $payload['join_date'];
+            $this->salaries->upsert((int)$employee['id'], $salary);
+            $this->database->commit();
+        } catch (\Throwable $e) {
+            $this->database->rollback();
             throw $e;
-        }
-        if (!empty($data['salary']) && is_array($data['salary'])) {
-            $this->salaries->upsert((int)$employee['id'], $data['salary']);
         }
         return $this->getEmployee((int)$employee['id'], $actor);
     }
@@ -170,7 +206,7 @@ class PayrollService
             throw $e;
         }
         if (!empty($data['salary']) && is_array($data['salary'])) {
-            $this->salaries->upsert($id, $data['salary']);
+            $this->salaries->upsert($id, $this->requireSalary($data['salary']));
         }
         return $this->getEmployee($id, $actor);
     }
@@ -187,7 +223,7 @@ class PayrollService
         if (!$existing) {
             throw new PayrollException('Employee not found.');
         }
-        $this->salaries->upsert($employeeId, $data);
+        $this->salaries->upsert($employeeId, $this->requireSalary($data));
         return $this->getEmployee($employeeId, $actor);
     }
 
@@ -259,6 +295,111 @@ class PayrollService
         $data['join_date'] = $join;
         $data['employment_type'] = $type;
         return $data;
+    }
+
+    /**
+     * @param mixed $salary
+     * @return array<string,mixed>
+     */
+    private function requireSalary(mixed $salary): array
+    {
+        if (!is_array($salary)) {
+            throw new PayrollException(
+                'Enter the monthly salary you are paying this employee. DA, PF, ESI and the rest are calculated from that amount and the latest government rules.'
+            );
+        }
+        $salary['basic'] = $this->parseMoney($salary['basic'] ?? $salary['monthly_salary'] ?? 0);
+        $salary['hra'] = $this->parseMoney($salary['hra'] ?? 0);
+        $salary['conveyance'] = $this->parseMoney($salary['conveyance'] ?? 0);
+        $salary['retaining_allowance'] = $this->parseMoney($salary['retaining_allowance'] ?? 0);
+        $salary['other_allowances'] = $this->parseMoney($salary['other_allowances'] ?? 0);
+        if (array_key_exists('da', $salary) && $salary['da'] !== null && $salary['da'] !== '') {
+            $salary['da'] = $this->parseMoney($salary['da']);
+        } else {
+            $salary['da'] = null;
+        }
+        if ($salary['basic'] <= 0) {
+            throw new PayrollException(
+                'Enter the monthly salary (Basic) you are paying. The payroll run then calculates DA, PF, ESI, gratuity and bonus from the latest government rules.'
+            );
+        }
+        return $salary;
+    }
+
+    private function parseMoney(mixed $value): float
+    {
+        if ($value === null || $value === '') {
+            return 0.0;
+        }
+        if (is_int($value) || is_float($value)) {
+            return round((float)$value, 2);
+        }
+        $text = trim(str_replace([',', ' ', '₹'], '', (string)$value));
+        if ($text === '' || !is_numeric($text)) {
+            return 0.0;
+        }
+        return round((float)$text, 2);
+    }
+
+    private function currentPeriodEnd(): string
+    {
+        return (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Kolkata')))
+            ->modify('last day of this month')
+            ->format('Y-m-d');
+    }
+
+    private function engineForDate(string $asOf): PayrollStatutoryEngine
+    {
+        $dbRules = $this->rules->payloadsForDate($asOf);
+        $rules = $dbRules !== [] ? $dbRules : PayrollStatutoryDefaults::forDate($asOf);
+        return new PayrollStatutoryEngine($rules);
+    }
+
+    /**
+     * @param array<string,mixed>|null $est
+     * @param array<string,mixed> $employee
+     * @param array<string,mixed> $salary
+     * @return array<string,mixed>
+     */
+    private function previewFromEngine(
+        PayrollStatutoryEngine $engine,
+        ?array $est,
+        array $employee,
+        array $salary,
+        string $asOf,
+        int $headcount
+    ): array {
+        $establishment = $est ?? PayrollStatutoryDefaults::establishmentDefaults();
+        $establishment['employee_count'] = $headcount;
+        $result = $engine->calculate([
+            'as_of' => $asOf,
+            'establishment' => $establishment,
+            'employee' => $employee,
+            'salary' => [
+                'basic' => $salary['basic'] ?? 0,
+                'da' => $salary['da'] ?? null,
+                'hra' => $salary['hra'] ?? 0,
+                'conveyance' => $salary['conveyance'] ?? 0,
+                'retaining_allowance' => $salary['retaining_allowance'] ?? 0,
+                'other_allowances' => $salary['other_allowances'] ?? 0,
+            ],
+            'run' => [
+                'overtime_hours' => 0,
+                'lop_days' => 0,
+                'calendar_days' => (int)(new \DateTimeImmutable($asOf))->format('j'),
+            ],
+        ]);
+        return [
+            'as_of' => $asOf,
+            'basic' => $result['basic'],
+            'da' => $result['da'],
+            'gross_earnings' => $result['gross_earnings'],
+            'pf_employee' => $result['pf_employee'],
+            'esi_employee' => $result['esi_employee'],
+            'net_pay' => $result['net_pay'],
+            'code_wages' => $result['code_wages'],
+            'reasons' => $result['reasons'],
+        ];
     }
 
     private function requireCompany(?int $companyId): int

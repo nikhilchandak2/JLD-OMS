@@ -1,0 +1,14 @@
+{
+  "name": "jld-sop-illustrated",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "capture": "node capture.mjs",
+    "pdf": "node build-pdf.mjs",
+    "pdf:payroll": "node build-payroll-pdf.mjs"
+  },
+  "dependencies": {
+    "marked": "^18.0.11",
+    "playwright": "^1.62.1"
+  }
+}

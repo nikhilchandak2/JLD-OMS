@@ -12,6 +12,8 @@ class PayrollRunController
 {
     private AuthService $authService;
     private PayrollRunService $runs;
+    /** @var array<string,mixed>|null */
+    private ?array $cachedInput = null;
 
     public function __construct()
     {
@@ -32,7 +34,7 @@ class PayrollRunController
             $month = (int)($input['month'] ?? $input['period_month'] ?? 0);
             $row = $this->runs->createRun($year, $month, $actor, $this->companyId(), $input['notes'] ?? null);
             http_response_code(201);
-            return ['data' => $row, 'message' => 'Payroll run created.'];
+            return ['data' => $row, 'message' => 'Payroll calculated for all employees with saved salary.'];
         });
     }
 
@@ -102,9 +104,13 @@ class PayrollRunController
     /** @return array<string,mixed> */
     private function input(): array
     {
+        if ($this->cachedInput !== null) {
+            return $this->cachedInput;
+        }
         $raw = file_get_contents('php://input');
         $decoded = $raw === false || $raw === '' ? null : json_decode($raw, true);
-        return is_array($decoded) ? $decoded : $_POST;
+        $this->cachedInput = is_array($decoded) ? $decoded : $_POST;
+        return $this->cachedInput;
     }
 
     private function companyId(): ?int

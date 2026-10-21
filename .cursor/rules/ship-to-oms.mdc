@@ -1,0 +1,14 @@
+---
+description: Ship code to live OMS by pushing main. Never open a pull request unless the user asks for one.
+alwaysApply: true
+---
+
+# Ship to OMS (no pull requests)
+
+When the user asks to commit, push, merge, ship, or update OMS:
+
+- Stay on `main`. Do not create a feature branch or a pull request.
+- Commit only the files from this work (exclude unrelated SOP CRM docs, Devin notes, `storage/`).
+- Push to `origin/main` with a normal push (never force-push).
+- Live OMS (`https://oms.jldminerals.com`) is updated from `main` via `scripts/deploy-server.sh` on the server (`git pull origin main`, composer, migrations). After a successful push, deploy that way if SSH/server access is available in the session.
+- Only open a GitHub pull request if the user explicitly asks for a PR.

@@ -45,7 +45,10 @@ class PayrollRunServiceTest extends DatabaseTestCase
 
         $runs = new PayrollRunService();
         $run = $runs->createRun(2026, 10, $accounts, $companyId);
-        $this->assertSame('draft', $run['status']);
+        $this->assertSame('processed', $run['status']);
+        $this->assertCount(1, $run['lines']);
+        $this->assertGreaterThan(0, (float)$run['lines'][0]['pf_employee']);
+        $this->assertGreaterThan(0, (float)$run['lines'][0]['net_pay']);
 
         $processed = $runs->processRun((int)$run['id'], [
             ['employee_id' => (int)$employee['id'], 'overtime_hours' => 4, 'lop_days' => 0],
@@ -65,6 +68,63 @@ class PayrollRunServiceTest extends DatabaseTestCase
         $this->expectException(PayrollException::class);
         $this->expectExceptionMessage('locked');
         $runs->processRun((int)$run['id'], [], $accounts);
+    }
+
+    public function testCreateRunRequiresEmployeesWithSalary(): void
+    {
+        $companyId = $this->createCompany();
+        CompanyContext::setActiveCompanyId($companyId);
+        $accounts = ['id' => 1, 'role' => 'accounts'];
+        (new PayrollService())->saveEstablishment([
+            'legal_form' => 'company',
+            'establishment_type' => 'factory',
+            'state' => 'RJ',
+            'pf_registered' => true,
+            'esi_registered' => true,
+            'gratuity_registered' => true,
+        ], $accounts, $companyId);
+
+        $this->expectException(PayrollException::class);
+        $this->expectExceptionMessage('No employees');
+        (new PayrollRunService())->createRun(2026, 10, $accounts, $companyId);
+    }
+
+    public function testDaAndPfAreCalculatedFromEstablishmentPolicy(): void
+    {
+        $companyId = $this->createCompany();
+        CompanyContext::setActiveCompanyId($companyId);
+        $accounts = ['id' => 1, 'role' => 'accounts'];
+        $payroll = new PayrollService();
+        $payroll->saveEstablishment([
+            'legal_form' => 'company',
+            'establishment_type' => 'factory',
+            'state' => 'RJ',
+            'pf_registered' => true,
+            'esi_registered' => true,
+            'gratuity_registered' => true,
+            'da_mode' => 'percent',
+            'da_percent' => 20,
+            'bonus_percent' => 8.33,
+            'bonus_annual_only' => true,
+        ], $accounts, $companyId);
+
+        $payroll->createEmployee([
+            'employee_code' => 'E010',
+            'name' => 'DA Worker',
+            'join_date' => '2020-01-15',
+            'employment_type' => 'permanent',
+            'salary' => [
+                'effective_from' => '2020-01-15',
+                'basic' => 15000,
+                'hra' => 0,
+            ],
+        ], $accounts, $companyId);
+
+        $run = (new PayrollRunService())->createRun(2026, 10, $accounts, $companyId);
+        $line = $run['lines'][0];
+        $this->assertEquals(3000.0, (float)$line['da']);
+        $this->assertGreaterThan(0, (float)$line['pf_employee']);
+        $this->assertGreaterThan(0, (float)$line['esi_employee']);
     }
 
     public function testEntryRoleCannotCreateARun(): void

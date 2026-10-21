@@ -1,6 +1,6 @@
 <div class="page-header">
     <h1 class="page-title"><i class="bi bi-building me-2"></i>Establishment</h1>
-    <p class="page-subtitle mb-0">Legal form and factory / mine / commercial type drive PF, ESI, and gratuity. These are settings, not inferred from the company name.</p>
+    <p class="page-subtitle mb-0">Legal form and factory / mine / commercial type drive PF, ESI, and gratuity. DA % is applied to Basic when an employee’s DA is left blank. Entering a PF or ESI code marks the establishment as registered.</p>
 </div>
 <?php include __DIR__ . '/_nav.php'; ?>
 <div id="error-container" class="error-message"></div>

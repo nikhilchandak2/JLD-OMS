@@ -84,7 +84,7 @@ class PayrollStatutoryEngineTest extends TestCase
     {
         $below = $this->engine('2026-10-31')->calculate($this->input('2026-10-31', [
             'establishment' => [
-                'establishment_type' => 'factory',
+                'establishment_type' => 'commercial',
                 'esi_registered' => false,
                 'pf_registered' => true,
                 'employee_count' => 9,
@@ -95,7 +95,7 @@ class PayrollStatutoryEngineTest extends TestCase
 
         $at = $this->engine('2026-10-31')->calculate($this->input('2026-10-31', [
             'establishment' => [
-                'establishment_type' => 'factory',
+                'establishment_type' => 'commercial',
                 'esi_registered' => false,
                 'pf_registered' => true,
                 'employee_count' => 10,
@@ -128,6 +128,39 @@ class PayrollStatutoryEngineTest extends TestCase
         ]));
         $this->assertTrue($perm['gratuity_applicable']);
         $this->assertFalse($perm['gratuity_eligible']);
+    }
+
+    public function testFactoryCalculatesPfAndEsiWithoutRegistrationFlags(): void
+    {
+        $result = $this->engine('2026-10-31')->calculate($this->input('2026-10-31', [
+            'establishment' => [
+                'establishment_type' => 'factory',
+                'pf_registered' => false,
+                'esi_registered' => false,
+                'gratuity_registered' => false,
+                'employee_count' => 2,
+            ],
+            'salary' => ['basic' => 18000, 'da' => null, 'hra' => 0],
+        ]));
+
+        $this->assertTrue($result['pf_applicable']);
+        $this->assertGreaterThan(0, $result['pf_employee']);
+        $this->assertTrue($result['esi_applicable']);
+        $this->assertGreaterThan(0, $result['esi_employee']);
+    }
+
+    public function testEstablishmentDaPercentFillsBlankEmployeeDa(): void
+    {
+        $result = $this->engine('2026-10-31')->calculate($this->input('2026-10-31', [
+            'establishment' => [
+                'da_mode' => 'percent',
+                'da_percent' => 25,
+            ],
+            'salary' => ['basic' => 20000, 'da' => null, 'hra' => 0],
+        ]));
+
+        $this->assertEquals(5000.0, $result['da']);
+        $this->assertStringContainsString('DA ₹5,000.00', implode(' ', $result['reasons']));
     }
 
     public function testRajasthanProfessionalTaxIsZero(): void

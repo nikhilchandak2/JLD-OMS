@@ -1,6 +1,6 @@
 <div class="page-header">
     <h1 class="page-title" id="empTitle">Employee</h1>
-    <p class="page-subtitle mb-0">Salary structure is dated. The run uses the row effective on the last day of the payroll month. DA blank means the establishment DA policy applies.</p>
+        <p class="page-subtitle mb-0">Enter the salary you pay. DA blank uses the establishment DA policy. PF, ESI, gratuity and bonus are calculated from current government rules — see the estimate below.</p>
 </div>
 <?php include __DIR__ . '/_nav.php'; ?>
 <div id="error-container" class="error-message"></div>
@@ -72,6 +72,11 @@
         </div>
     </div>
 </form>
+
+<div class="card mb-3" id="statPreviewCard">
+    <div class="card-header">This month’s statutory estimate</div>
+    <div class="card-body" id="statPreview">Save a salary structure to see DA, PF and ESI for the current month.</div>
+</div>
 
 <div class="card mb-3">
     <div class="card-header">Add / update salary structure</div>

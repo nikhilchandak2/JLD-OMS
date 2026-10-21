@@ -65,17 +65,23 @@
         const tbody = document.querySelector('#employeesTable tbody');
         if (!tbody) return;
         if (!rows.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="text-muted">No employees yet.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-muted">No employees yet.</td></tr>';
             return;
         }
-        tbody.innerHTML = rows.map((e) => `<tr>
+        tbody.innerHTML = rows.map((e) => {
+            const preview = e.statutory_preview || {};
+            const salary = e.current_salary || {};
+            return `<tr>
             <td>${escapeHtml(e.employee_code)}</td>
             <td>${escapeHtml(e.name)}</td>
             <td>${escapeHtml(label(e.employment_type))}</td>
-            <td>${formatDate(e.join_date)}</td>
+            <td>${salary.basic != null ? rupee(salary.basic) : '—'}</td>
+            <td>${preview.da != null ? rupee(preview.da) : '—'}</td>
+            <td>${preview.pf_employee != null ? rupee(preview.pf_employee) : '—'}</td>
             <td>${statusBadge(e.status)}</td>
             <td><a href="/payroll/employees/${e.id}">Open</a></td>
-        </tr>`).join('');
+        </tr>`;
+        }).join('');
     }
 
     window.payrollOpenEmployeeModal = function () {
@@ -85,6 +91,10 @@
 
     window.payrollSaveNewEmployee = async function () {
         try {
+            if (num('empBasic') <= 0) {
+                throw new Error('Enter the monthly salary (Basic) you are paying this employee.');
+            }
+            const daRaw = val('empDa');
             await apiCall('/api/payroll/employees', {
                 method: 'POST',
                 body: JSON.stringify({
@@ -100,12 +110,13 @@
                     salary: {
                         effective_from: val('empJoin'),
                         basic: num('empBasic'),
+                        da: daRaw === '' ? null : Number(daRaw.replace(/[₹,\s]/g, '')),
                         hra: num('empHra'),
                         other_allowances: num('empOther'),
                     },
                 }),
             });
-            showSuccess('Employee saved.');
+            showSuccess('Employee saved. DA, PF and ESI will be calculated from the latest government rules on the payroll run.');
             bootstrap.Modal.getInstance(document.getElementById('employeeModal'))?.hide();
             await loadEmployees();
         } catch (err) {
@@ -131,6 +142,7 @@
         setChk('dPfActuals', e.pf_on_actuals);
         setChk('dDisabled', e.is_disabled);
         renderSalaryTable(e.salary_structures || []);
+        renderStatutoryPreview(e.statutory_preview);
         bindEmployeeDetailForms(id);
     }
 
@@ -183,13 +195,30 @@
                             other_allowances: num('sOther'),
                         }),
                     });
-                    showSuccess('Salary structure saved.');
+                    showSuccess('Salary structure saved. Statutory amounts below are estimated from current government rules.');
                     renderSalaryTable((res.data && res.data.salary_structures) || []);
+                    renderStatutoryPreview(res.data && res.data.statutory_preview);
                 } catch (err) {
                     showError(err.message);
                 }
             });
         }
+    }
+
+    function renderStatutoryPreview(preview) {
+        const el = document.getElementById('statPreview');
+        if (!el) return;
+        if (!preview) {
+            el.innerHTML = 'Save a salary structure to see DA, PF and ESI for the current month.';
+            return;
+        }
+        const reasons = preview.reasons || [];
+        el.innerHTML = `<div class="row g-2">
+            ${[['Basic', preview.basic], ['DA', preview.da], ['PF (employee)', preview.pf_employee], ['ESI (employee)', preview.esi_employee], ['Gross', preview.gross_earnings], ['Net pay', preview.net_pay]].map(([k, v]) =>
+                `<div class="col-md-2"><div class="text-muted small">${k}</div><div class="fw-semibold">${rupee(v)}</div></div>`
+            ).join('')}
+        </div>
+        <ul class="small text-muted mb-0 mt-2">${reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}</ul>`;
     }
 
     function renderSalaryTable(rows) {
@@ -265,14 +294,28 @@
         }
         const tbody = document.querySelector('#runLinesTable tbody');
         const lines = run.lines || [];
+        if (!locked && !lines.length && !window.__payrollAutoCalc) {
+            window.__payrollAutoCalc = true;
+            try {
+                await apiCall('/api/payroll/runs/' + id + '/process', {
+                    method: 'POST',
+                    body: JSON.stringify({ lines: [] }),
+                });
+                await loadRunDetail();
+                return;
+            } catch (err) {
+                showError(err.message);
+            }
+        }
         if (tbody) {
             if (!lines.length) {
-                tbody.innerHTML = '<tr><td colspan="8" class="text-muted">No lines yet. Click Process to pull active employees.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="9" class="text-muted">No employees were calculated. Add employees with salary under this company, then click Recalculate.</td></tr>';
             } else {
                 tbody.innerHTML = lines.map((l) => `<tr data-emp="${l.employee_id}">
                     <td>${escapeHtml(l.employee_name)}<div class="small text-muted">${escapeHtml(l.employee_code || '')}</div></td>
                     <td><input type="number" class="form-control form-control-sm ot-hours" value="${escapeHtml(String(l.overtime_hours ?? 0))}" ${locked ? 'disabled' : ''}></td>
                     <td><input type="number" class="form-control form-control-sm lop-days" value="${escapeHtml(String(l.lop_days ?? 0))}" ${locked ? 'disabled' : ''}></td>
+                    <td>${rupee(l.da)}</td>
                     <td>${rupee(l.gross_earnings)}</td>
                     <td>${rupee(l.pf_employee)}</td>
                     <td>${rupee(l.esi_employee)}</td>
@@ -297,7 +340,7 @@
                 method: 'POST',
                 body: JSON.stringify({ lines: collectLineInputs() }),
             });
-            showSuccess('Payroll processed.');
+            showSuccess('Payroll recalculated from saved salaries and current government rules.');
             await loadRunDetail();
         } catch (err) {
             showError(err.message);
@@ -386,6 +429,23 @@
         setChk('eEsiOverride', e.esi_override);
         setChk('eBonusAnnual', e.bonus_annual_only);
 
+        const typeEl = document.getElementById('eType');
+        if (typeEl && !typeEl.dataset.bound) {
+            typeEl.dataset.bound = '1';
+            typeEl.addEventListener('change', () => {
+                const type = typeEl.value;
+                if (type === 'mine') {
+                    setChk('ePfReg', true);
+                    setChk('eGratReg', true);
+                    setChk('eEsiReg', false);
+                } else {
+                    setChk('ePfReg', true);
+                    setChk('eEsiReg', true);
+                    setChk('eGratReg', true);
+                }
+            });
+        }
+
         document.getElementById('establishmentForm')?.addEventListener('submit', async (ev) => {
             ev.preventDefault();
             try {
@@ -460,7 +520,11 @@
         return d.toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
     }
     function val(id) { return (document.getElementById(id)?.value || '').trim(); }
-    function num(id) { return Number(document.getElementById(id)?.value || 0); }
+    function num(id) {
+        const raw = val(id).replace(/[₹,\s]/g, '');
+        const n = Number(raw);
+        return Number.isFinite(n) ? n : 0;
+    }
     function chk(id) { return !!document.getElementById(id)?.checked; }
     function setVal(id, v) { const el = document.getElementById(id); if (el) el.value = v == null ? '' : String(v); }
     function setChk(id, v) { const el = document.getElementById(id); if (el) el.checked = v === true || v === 1 || v === '1'; }

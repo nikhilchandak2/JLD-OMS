@@ -39,8 +39,8 @@ class PayrollEmployeeRepository
              WHERE company_id = ?
                AND employment_type <> 'excluded_owner'
                AND status = 'active'
-               AND join_date <= ?
-               AND (exit_date IS NULL OR exit_date >= ?)",
+               AND DATE(join_date) <= ?
+               AND (exit_date IS NULL OR DATE(exit_date) >= ?)",
             [$companyId, $asOf, $asOf]
         );
         return (int)($row['c'] ?? 0);
@@ -54,8 +54,8 @@ class PayrollEmployeeRepository
              WHERE company_id = ?
                AND status = 'active'
                AND employment_type <> 'excluded_owner'
-               AND join_date <= ?
-               AND (exit_date IS NULL OR exit_date >= ?)
+               AND DATE(join_date) <= ?
+               AND (exit_date IS NULL OR DATE(exit_date) >= ?)
              ORDER BY name ASC",
             [$companyId, $periodEnd, $periodStart]
         );

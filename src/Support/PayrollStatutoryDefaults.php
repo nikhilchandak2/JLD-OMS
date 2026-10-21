@@ -168,4 +168,32 @@ class PayrollStatutoryDefaults
         }
         return $picked;
     }
+
+    /**
+     * Defaults for a new establishment so a saved factory/mine/office actually
+     * calculates PF, ESI and gratuity instead of silently skipping them.
+     *
+     * @return array<string,mixed>
+     */
+    public static function establishmentDefaults(string $legalForm = 'company', string $type = 'commercial'): array
+    {
+        $type = in_array($type, ['commercial', 'factory', 'mine'], true) ? $type : 'commercial';
+        $legalForm = in_array($legalForm, ['proprietorship', 'partnership', 'company'], true) ? $legalForm : 'company';
+        $mine = $type === 'mine';
+        return [
+            'legal_form' => $legalForm,
+            'establishment_type' => $type,
+            'state' => 'RJ',
+            'pf_registered' => 1,
+            'esi_registered' => $mine ? 0 : 1,
+            'gratuity_registered' => 1,
+            'esi_override' => 0,
+            'da_mode' => 'percent',
+            'da_percent' => 0,
+            'da_amount' => 0,
+            'mw_industry' => $mine ? 'mining' : $type,
+            'bonus_percent' => 8.33,
+            'bonus_annual_only' => 0,
+        ];
+    }
 }

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Core\Database;
+use App\Repositories\CompanyRepository;
 use App\Repositories\PayrollEmployeeRepository;
 use App\Repositories\PayrollEstablishmentRepository;
 use App\Repositories\PayrollRunLineRepository;
@@ -60,7 +61,11 @@ class PayrollRunService
             throw new PayrollException('A payroll run already exists for that month.');
         }
         $this->ensureEstablishment($companyId);
-        return $this->runs->create($companyId, $year, $month, $notes);
+        $periodStart = sprintf('%04d-%02d-01', $year, $month);
+        $periodEnd = (new \DateTimeImmutable($periodStart))->modify('last day of this month')->format('Y-m-d');
+        $this->assertEmployeesReady($companyId, $periodStart, $periodEnd);
+        $run = $this->runs->create($companyId, $year, $month, $notes);
+        return $this->processRun((int)$run['id'], [], $actor);
     }
 
     /**
@@ -107,10 +112,16 @@ class PayrollRunService
         $calendarDays = (int)(new \DateTimeImmutable($periodEnd))->format('j');
 
         $est = $this->ensureEstablishment($companyId);
-        $employees = $this->employees->activeForPeriod($companyId, $periodStart, $periodEnd);
+        $employees = $this->assertEmployeesReady($companyId, $periodStart, $periodEnd);
         $headcount = $this->employees->countCovered($companyId, $periodEnd);
         $est['employee_count'] = $headcount;
         $est['employee_count_snapshot'] = $headcount;
+        if (trim((string)($est['pf_code'] ?? '')) !== '') {
+            $est['pf_registered'] = 1;
+        }
+        if (trim((string)($est['esi_code'] ?? '')) !== '') {
+            $est['esi_registered'] = 1;
+        }
 
         $inputMap = $this->mergeInputs($id, $lineInputs);
         $dbRules = $this->rules->payloadsForDate($periodEnd);
@@ -264,11 +275,70 @@ class PayrollRunService
         if ($row) {
             return $row;
         }
-        return $this->establishments->upsertForCompany($companyId, [
-            'legal_form' => 'company',
-            'establishment_type' => 'commercial',
-            'state' => 'RJ',
-        ]);
+        return $this->establishments->upsertForCompany(
+            $companyId,
+            PayrollStatutoryDefaults::establishmentDefaults('company', 'commercial')
+        );
+    }
+
+    /**
+     * @return list<array<string,mixed>>
+     */
+    private function assertEmployeesReady(int $companyId, string $periodStart, string $periodEnd): array
+    {
+        $employees = $this->employees->activeForPeriod($companyId, $periodStart, $periodEnd);
+        if ($employees === []) {
+            throw new PayrollException($this->emptyRunMessage($companyId, $periodStart, $periodEnd));
+        }
+        $missing = [];
+        foreach ($employees as $employee) {
+            $salary = $this->salaries->currentAsOf((int)$employee['id'], $periodEnd);
+            $basic = (float)($salary['basic'] ?? 0);
+            if (!$salary || $basic <= 0) {
+                $missing[] = (string)$employee['name'];
+            }
+        }
+        if ($missing !== []) {
+            throw new PayrollException(
+                'Enter the monthly salary you are paying for: ' . implode(', ', $missing)
+                . '. Once salary is saved, the run calculates DA, PF, ESI, gratuity and bonus from the latest government rules.'
+            );
+        }
+        return $employees;
+    }
+
+    private function emptyRunMessage(int $companyId, string $periodStart, string $periodEnd): string
+    {
+        $label = $this->companyName($companyId);
+        $period = (new \DateTimeImmutable($periodStart))->format('F Y');
+        $all = $this->employees->listByCompany($companyId, false);
+        if ($all === []) {
+            return "No employees are saved for {$label}. Add employees with the salary you pay them, then create this {$period} run again.";
+        }
+        $reasons = [];
+        foreach ($all as $employee) {
+            $name = (string)$employee['name'];
+            $join = substr((string)($employee['join_date'] ?? ''), 0, 10);
+            $exit = substr((string)($employee['exit_date'] ?? ''), 0, 10);
+            if (($employee['status'] ?? '') !== 'active') {
+                $reasons[] = "{$name} is inactive";
+            } elseif (($employee['employment_type'] ?? '') === 'excluded_owner') {
+                $reasons[] = "{$name} is marked excluded owner";
+            } elseif ($join !== '' && $join > $periodEnd) {
+                $reasons[] = "{$name} joined on {$join}, after {$period}";
+            } elseif ($exit !== '' && $exit < $periodStart) {
+                $reasons[] = "{$name} exited on {$exit}, before {$period}";
+            }
+        }
+        $detail = $reasons !== [] ? ' ' . implode('. ', $reasons) . '.' : '';
+        return "No employees fall in {$period} for {$label}.{$detail} Check the company switcher, join dates, and that a salary structure is saved.";
+    }
+
+    private function companyName(int $companyId): string
+    {
+        $company = (new CompanyRepository())->findById($companyId);
+        $name = is_object($company) ? (string)($company->name ?? '') : '';
+        return $name !== '' ? $name : 'this company';
     }
 
     private function requireCompany(?int $companyId): int

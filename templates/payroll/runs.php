@@ -1,7 +1,7 @@
 <div class="page-header d-flex justify-content-between align-items-start flex-wrap gap-2">
     <div>
         <h1 class="page-title"><i class="bi bi-calendar3 me-2"></i>Monthly runs</h1>
-        <p class="page-subtitle mb-0">Process a month, then lock it. Locked runs keep the statutory snapshot even if rules change later.</p>
+        <p class="page-subtitle mb-0">Creating a month immediately pulls every active employee with a saved salary and calculates DA, PF, ESI and the rest. Lock the run when the figures are final.</p>
     </div>
     <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#runModal">New run</button>
 </div>

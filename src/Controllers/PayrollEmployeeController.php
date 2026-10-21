@@ -12,6 +12,8 @@ class PayrollEmployeeController
 {
     private AuthService $authService;
     private PayrollService $payroll;
+    /** @var array<string,mixed>|null */
+    private ?array $cachedInput = null;
 
     public function __construct()
     {
@@ -86,9 +88,13 @@ class PayrollEmployeeController
     /** @return array<string,mixed> */
     private function input(): array
     {
+        if ($this->cachedInput !== null) {
+            return $this->cachedInput;
+        }
         $raw = file_get_contents('php://input');
         $decoded = $raw === false || $raw === '' ? null : json_decode($raw, true);
-        return is_array($decoded) ? $decoded : $_POST;
+        $this->cachedInput = is_array($decoded) ? $decoded : $_POST;
+        return $this->cachedInput;
     }
 
     private function companyId(): ?int
