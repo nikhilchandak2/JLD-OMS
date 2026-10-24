@@ -16,6 +16,7 @@
             <a href="/crm/escalations" class="btn btn-outline-dark px-3"><i class="bi bi-exclamation-octagon me-1"></i>Escalation inbox</a>
             <?php endif; ?>
             <a href="/crm/deals" class="btn btn-primary px-3"><i class="bi bi-kanban me-1"></i>Deals</a>
+            <a href="/crm/intake" class="btn btn-outline-warning px-3"><i class="bi bi-journal-richtext me-1"></i>Technical intake</a>
             <a href="/crm/technical-queue" class="btn btn-outline-secondary px-3"><i class="bi bi-tools me-1"></i>Technical queue</a>
             <a href="/crm/parties/new" class="btn btn-outline-success px-3"><i class="bi bi-plus-lg me-1"></i>Add company</a>
             <a href="/admin/parties" class="btn btn-outline-primary px-3"><i class="bi bi-person-circle me-1"></i>Parties</a>

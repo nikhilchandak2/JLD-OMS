@@ -16,6 +16,13 @@
     <link href="/css/design-system.css" rel="stylesheet">
     <style>
         /* Layout & components – design tokens live in /css/design-system.css */
+
+        /* Dedicated Fuel APK (User-Agent JLDFuelApp) hides the rest of OMS chrome */
+        body.fuel-app #appMainNav,
+        body.fuel-app .app-topbar .navbar-toggler,
+        body.fuel-app .app-topbar .navbar-collapse {
+            display: none !important;
+        }
         
         /* Header bar navigation */
         .app-topbar .navbar-toggler {
@@ -1065,7 +1072,10 @@
         }
     </style>
 </head>
-<body>
+<?php
+$isFuelApp = isset($_SERVER['HTTP_USER_AGENT']) && strpos($_SERVER['HTTP_USER_AGENT'], 'JLDFuelApp') !== false;
+?>
+<body<?= $isFuelApp ? ' class="fuel-app"' : '' ?>>
     <?php if (isset($user)): ?>
     <?php
     $r = $user['role'] ?? '';
@@ -1078,6 +1088,7 @@
     $canVehicles = in_array($r, ['admin', 'operator']);
     $canExport = in_array($r, ['admin', 'accounts']);
     $canCrm = in_array($r, ['admin', 'crm', 'entry', 'sales', 'marketing']);
+    $canTechIntake = in_array($r, ['admin', 'crm', 'entry', 'sales', 'marketing', 'technical']);
     $canPartyMgmt = in_array($r, ['admin', 'accounts', 'entry', 'crm', 'sales', 'marketing']);
     $canProducts = in_array($r, ['admin', 'accounts', 'entry']);
     $canPayroll = in_array($r, ['admin', 'accounts']);
@@ -1246,26 +1257,33 @@
 
                     <?php
                     $crmSectionActive = ($reqUri === '/crm' || $reqUri === '/crm/' || strpos($reqUri, '/crm/') === 0);
-                    if ($canCrm):
+                    if ($canCrm || $canTechIntake):
                     ?>
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle <?= $crmSectionActive ? 'active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                             <i class="bi bi-people"></i> CRM
                         </a>
                         <ul class="dropdown-menu">
+                            <?php if ($canCrm): ?>
                             <li><a class="dropdown-item <?= ($reqUri === '/crm' || $reqUri === '/crm/') ? 'active' : '' ?>" href="/crm"><i class="bi bi-speedometer2"></i> Dashboard</a></li>
                             <li><a class="dropdown-item <?= $reqUri === '/crm/deals/new' ? 'active' : '' ?>" href="/crm/deals/new"><i class="bi bi-plus-circle"></i> New enquiry</a></li>
                             <li><a class="dropdown-item <?= ($reqUri === '/crm/deals' || preg_match('#^/crm/deals/\d+#', $reqUri)) ? 'active' : '' ?>" href="/crm/deals"><i class="bi bi-kanban"></i> Deals</a></li>
+                            <?php endif; ?>
+                            <li><a class="dropdown-item <?= (strpos($reqPath, '/crm/intake') === 0 || preg_match('#^/crm/parties/\d+/intake#', $reqPath)) ? 'active' : '' ?>" href="/crm/intake"><i class="bi bi-journal-richtext"></i> Technical intake</a></li>
                             <li><a class="dropdown-item <?= strpos($reqUri, '/crm/technical-queue') === 0 ? 'active' : '' ?>" href="/crm/technical-queue"><i class="bi bi-tools"></i> Technical queue</a></li>
+                            <?php if ($canCrm): ?>
                             <li><a class="dropdown-item <?= strpos($reqUri, '/crm/visits/new') === 0 ? 'active' : '' ?>" href="/crm/visits/new"><i class="bi bi-geo-alt"></i> Log visit</a></li>
                             <li><a class="dropdown-item <?= strpos($reqUri, '/crm/visits/overdue') === 0 ? 'active' : '' ?>" href="/crm/visits/overdue"><i class="bi bi-clock-history"></i> Overdue follow-ups</a></li>
                             <li><a class="dropdown-item <?= strpos($reqUri, '/crm/dormancy') === 0 ? 'active' : '' ?>" href="/crm/dormancy"><i class="bi bi-thermometer-half"></i> Dormant accounts</a></li>
                             <li><a class="dropdown-item <?= strpos($reqUri, '/crm/forecasts') === 0 ? 'active' : '' ?>" href="/crm/forecasts"><i class="bi bi-clipboard-data"></i> Monthly forecast</a></li>
                             <li><a class="dropdown-item <?= strpos($reqUri, '/crm/pipeline') === 0 ? 'active' : '' ?>" href="/crm/pipeline"><i class="bi bi-bar-chart"></i> Pipeline</a></li>
+                            <?php endif; ?>
                             <?php if (in_array($r, ['admin', 'crm'], true)): ?>
                             <li><a class="dropdown-item <?= strpos($reqUri, '/crm/escalations') === 0 ? 'active' : '' ?>" href="/crm/escalations"><i class="bi bi-exclamation-octagon"></i> Escalation inbox</a></li>
                             <?php endif; ?>
+                            <?php if ($canCrm): ?>
                             <li><a class="dropdown-item <?= strpos($reqUri, '/data-feeds') === 0 ? 'active' : '' ?>" href="/data-feeds"><i class="bi bi-cloud-arrow-up"></i> Data feeds</a></li>
+                            <?php endif; ?>
                         </ul>
                     </li>
                     <?php endif; ?>

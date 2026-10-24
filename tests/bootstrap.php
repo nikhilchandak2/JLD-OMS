@@ -98,6 +98,7 @@ $incremental = [
     'party_handover_notes' => '054_handover_notes.sql',
     'pipeline_deal_snapshot' => '055_pipeline_dashboard.sql',
     'payroll_establishments' => '057_payroll.sql',
+    'crm_tech_intakes' => '058_crm_tech_intake.sql',
 ];
 foreach ($incremental as $marker => $file) {
     $missing = $pdo->query("SHOW TABLES LIKE '{$marker}'")->fetch() === false;

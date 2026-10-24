@@ -20,6 +20,7 @@ use App\Services\HandoffPolicy;
 use App\Services\HandoffService;
 use App\Services\PipelineDashboardPolicy;
 use App\Services\PipelineDashboardService;
+use App\Services\TechIntakePolicy;
 use App\Services\VisitPolicy;
 use App\Services\VisitService;
 
@@ -140,6 +141,7 @@ class CrmRbacMatrixTest extends CrmPipelineTestCase
         $competitor = ['admin', 'crm', 'sales'];
         $issueEdit = ['admin', 'crm', 'sales'];
         $contextEdit = ['admin', 'crm', 'sales'];
+        $intake = ['admin', 'crm', 'sales', 'marketing', 'technical', 'entry'];
 
         $d = static fn(array $allow, string $class, string $cap, ?string $filter = null, ?string $orCap = null): array => [
             'allow' => $allow,
@@ -172,14 +174,14 @@ class CrmRbacMatrixTest extends CrmPipelineTestCase
             ['POST', '/api/crm/technical-flags/{id}/claim', $d($flagWork, CrmDealPolicy::class, CrmDealPolicy::WORK_TECHNICAL_QUEUE)],
             ['POST', '/api/crm/technical-flags/{id}/resolve', $d($flagWork, CrmDealPolicy::class, CrmDealPolicy::WORK_TECHNICAL_QUEUE)],
             ['POST', '/api/crm/technical-flags/{id}/cancel', $d($flagWork, CrmDealPolicy::class, CrmDealPolicy::WORK_TECHNICAL_QUEUE)],
-            ['GET', '/api/crm/parties/{id}/contacts', $d($crm, AccountContextPolicy::class, AccountContextPolicy::VIEW_CONTACTS)],
-            ['POST', '/api/crm/parties/{id}/contacts', $d($crm, AccountContextPolicy::class, AccountContextPolicy::EDIT_CONTACTS)],
-            ['GET', '/api/crm/contacts/{id}', $d($crm, AccountContextPolicy::class, AccountContextPolicy::VIEW_CONTACTS)],
-            ['PUT', '/api/crm/contacts/{id}', $d($crm, AccountContextPolicy::class, AccountContextPolicy::EDIT_CONTACTS)],
-            ['DELETE', '/api/crm/contacts/{id}', $d($crm, AccountContextPolicy::class, AccountContextPolicy::EDIT_CONTACTS)],
+            ['GET', '/api/crm/parties/{id}/contacts', $d($intake, AccountContextPolicy::class, AccountContextPolicy::VIEW_CONTACTS)],
+            ['POST', '/api/crm/parties/{id}/contacts', $d($intake, AccountContextPolicy::class, AccountContextPolicy::EDIT_CONTACTS)],
+            ['GET', '/api/crm/contacts/{id}', $d($intake, AccountContextPolicy::class, AccountContextPolicy::VIEW_CONTACTS)],
+            ['PUT', '/api/crm/contacts/{id}', $d($intake, AccountContextPolicy::class, AccountContextPolicy::EDIT_CONTACTS)],
+            ['DELETE', '/api/crm/contacts/{id}', $d($intake, AccountContextPolicy::class, AccountContextPolicy::EDIT_CONTACTS)],
             ['GET', '/api/crm/account-context/meta', $d($crm, AccountContextPolicy::class, AccountContextPolicy::VIEW_CONTEXT)],
             ['GET', '/api/crm/account-search', $d($crm, AccountContextPolicy::class, AccountContextPolicy::SEARCH)],
-            ['GET', '/api/crm/parties/{id}/account-context', $d($crm, AccountContextPolicy::class, AccountContextPolicy::VIEW_CONTACTS, 'competitors')],
+            ['GET', '/api/crm/parties/{id}/account-context', $d($intake, AccountContextPolicy::class, AccountContextPolicy::VIEW_CONTACTS, 'competitors')],
             ['PUT', '/api/crm/parties/{id}/account-context', $d($contextEdit, AccountContextPolicy::class, AccountContextPolicy::EDIT_CONTEXT)],
             ['POST', '/api/crm/parties/{id}/competitors', $d($competitor, AccountContextPolicy::class, AccountContextPolicy::EDIT_COMPETITOR)],
             ['POST', '/api/crm/parties/{id}/issues', $d($issueEdit, AccountContextPolicy::class, AccountContextPolicy::EDIT_ISSUES)],
@@ -233,6 +235,12 @@ class CrmRbacMatrixTest extends CrmPipelineTestCase
             ['GET', '/api/data-feeds/runs/{id}/rejections', $d($feedView, DataFeedPolicy::class, DataFeedPolicy::VIEW)],
             ['POST', '/api/data-feeds/aliases', $d($feedWrite, DataFeedPolicy::class, DataFeedPolicy::RESOLVE_ALIAS)],
             ['PUT', '/api/data-feeds/{id}', $d($feedCfg, DataFeedPolicy::class, DataFeedPolicy::CONFIGURE)],
+            ['GET', '/api/crm/tech-intake/meta', $d($intake, TechIntakePolicy::class, TechIntakePolicy::VIEW)],
+            ['GET', '/api/crm/tech-intake/parties', $d($intake, TechIntakePolicy::class, TechIntakePolicy::VIEW)],
+            ['GET', '/api/crm/tech-intake', $d($intake, TechIntakePolicy::class, TechIntakePolicy::VIEW)],
+            ['GET', '/api/crm/tech-intake/{id}', $d($intake, TechIntakePolicy::class, TechIntakePolicy::VIEW)],
+            ['PUT', '/api/crm/tech-intake/{id}/sheets/{sheet}', $d($intake, TechIntakePolicy::class, TechIntakePolicy::EDIT)],
+            ['POST', '/api/crm/parties/{partyId}/tech-intake', $d($intake, TechIntakePolicy::class, TechIntakePolicy::EDIT)],
         ];
 
         $out = [];

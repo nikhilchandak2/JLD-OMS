@@ -22,11 +22,11 @@ class AccountContextPolicy
 
     /** @var array<string,string[]> */
     private const CAPABILITIES = [
-        self::VIEW_CONTACTS => ['admin', 'crm', 'sales', 'marketing', 'entry'],
-        self::EDIT_CONTACTS => ['admin', 'crm', 'sales', 'marketing', 'entry'],
+        self::VIEW_CONTACTS => ['admin', 'crm', 'sales', 'marketing', 'entry', 'technical'],
+        self::EDIT_CONTACTS => ['admin', 'crm', 'sales', 'marketing', 'entry', 'technical'],
         self::VIEW_COMPETITOR => ['admin', 'crm', 'sales'],
         self::EDIT_COMPETITOR => ['admin', 'crm', 'sales'],
-        self::VIEW_ISSUES => ['admin', 'crm', 'sales', 'marketing', 'entry'],
+        self::VIEW_ISSUES => ['admin', 'crm', 'sales', 'marketing', 'entry', 'technical'],
         self::EDIT_ISSUES => ['admin', 'crm', 'sales'],
         self::VIEW_CONTEXT => ['admin', 'crm', 'sales', 'marketing', 'entry'],
         self::EDIT_CONTEXT => ['admin', 'crm', 'sales'],

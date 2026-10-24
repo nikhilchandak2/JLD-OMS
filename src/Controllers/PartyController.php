@@ -26,7 +26,7 @@ class PartyController
         
         // Check permissions - allow both entry and admin users
         $user = $this->authService->getCurrentUser();
-        if (!$user || !$this->authService->hasAnyRole(['entry', 'admin', 'accounts', 'crm', 'sales', 'marketing'])) {
+        if (!$user || !$this->authService->hasAnyRole(['entry', 'admin', 'accounts', 'crm', 'sales', 'marketing', 'technical'])) {
             http_response_code(403);
             echo json_encode(['error' => 'Entry or Admin access required']);
             return;
@@ -51,7 +51,7 @@ class PartyController
         
         // Check permissions - allow both entry and admin users
         $user = $this->authService->getCurrentUser();
-        if (!$user || !$this->authService->hasAnyRole(['entry', 'admin', 'accounts', 'crm', 'sales', 'marketing'])) {
+        if (!$user || !$this->authService->hasAnyRole(['entry', 'admin', 'accounts', 'crm', 'sales', 'marketing', 'technical'])) {
             http_response_code(403);
             echo json_encode(['error' => 'Entry or Admin access required']);
             return;

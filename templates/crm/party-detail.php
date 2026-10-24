@@ -20,6 +20,7 @@
         </div>
         <div class="d-flex flex-wrap gap-2">
             <a href="/crm/parties/<?= $party_id ?>/briefing" class="btn btn-light btn-sm"><i class="bi bi-journal-text me-1"></i>Briefing</a>
+            <a href="/crm/parties/<?= $party_id ?>/intake" class="btn btn-warning btn-sm"><i class="bi bi-journal-richtext me-1"></i>Technical intake</a>
             <button type="button" class="btn btn-light btn-sm" id="btnEditProfile"><i class="bi bi-pencil me-1"></i>Edit company</button>
             <button type="button" class="btn btn-outline-light btn-sm" id="btnAddContact"><i class="bi bi-person-plus me-1"></i>Add contact</button>
             <a href="/crm/visits/new?party_id=<?= $party_id ?>" class="btn btn-outline-light btn-sm"><i class="bi bi-geo-alt me-1"></i>Log visit</a>

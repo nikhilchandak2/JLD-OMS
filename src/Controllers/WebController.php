@@ -59,7 +59,7 @@ class WebController
             'sales' => '/orders',
             'dispatch' => '/dispatch',
             'marketing' => '/crm',
-            'technical' => '/visit-requests',
+            'technical' => '/crm/intake',
         ];
         return $homes[$role] ?? '/orders';
     }
@@ -788,7 +788,7 @@ class WebController
     public function crmPartyDetail(string $id): void
     {
         $this->requireAuth();
-        if (!$this->authService->hasAnyRole(['entry', 'admin', 'crm', 'sales', 'marketing'])) {
+        if (!$this->authService->hasAnyRole(['entry', 'admin', 'crm', 'sales', 'marketing', 'technical'])) {
             http_response_code(403);
             $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'CRM access required']);
             return;
@@ -836,6 +836,19 @@ class WebController
     public function crmTechnicalQueue(): void
     {
         $this->renderCrmPipelinePage('crm/technical-queue', 'Technical queue - CRM');
+    }
+
+    public function crmTechIntakeIndex(): void
+    {
+        $this->renderCrmPipelinePage('crm/intake-index', 'Technical intake - CRM');
+    }
+
+    public function crmTechIntakeWorkbook(string $id): void
+    {
+        $this->renderCrmPipelinePage('crm/intake', 'Technical intake workbook - CRM', [
+            'party_id' => (int)$id,
+            'intake_id' => (int)($_GET['intake_id'] ?? 0),
+        ]);
     }
 
     public function crmVisitNew(): void

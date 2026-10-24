@@ -18,8 +18,9 @@ return [
     'contact_roles' => [
         'purchase_manager' => 'Purchase Manager',
         'technical_head'   => 'Technical Head',
+        'quality_head'     => 'Quality Head',
         'plant_head'       => 'Plant Head',
-        'owner'            => 'Owner',
+        'owner'            => 'Owner / Decision-maker',
         'other'            => 'Other',
     ],
     // 4.3 Product category (tiles / sanitary / tableware etc.)

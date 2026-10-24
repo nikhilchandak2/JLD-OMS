@@ -355,6 +355,13 @@ $router->group('/api', function($router) {
         $router->post('/crm/technical-flags/{id}/resolve', 'CrmTechnicalFlagController@resolve');
         $router->post('/crm/technical-flags/{id}/cancel', 'CrmTechnicalFlagController@cancel');
 
+        $router->get('/crm/tech-intake/meta', 'CrmTechIntakeController@meta');
+        $router->get('/crm/tech-intake/parties', 'CrmTechIntakeController@parties');
+        $router->get('/crm/tech-intake', 'CrmTechIntakeController@index');
+        $router->get('/crm/tech-intake/{id}', 'CrmTechIntakeController@show');
+        $router->put('/crm/tech-intake/{id}/sheets/{sheet}', 'CrmTechIntakeController@saveSheet');
+        $router->post('/crm/parties/{partyId}/tech-intake', 'CrmTechIntakeController@ensure');
+
         // Daily batch ingest — ledger and dispatch files. Authoritative, not live.
         $router->get('/data-feeds', 'DataFeedController@dashboard');
         $router->get('/data-feeds/as-of', 'DataFeedController@asOf');
@@ -436,6 +443,8 @@ $router->get('/crm', 'WebController@crm');
 $router->get('/crm/funnel', 'WebController@crmFunnel');
 $router->get('/crm/parties/new', 'WebController@crmPartyNew');
 $router->get('/crm/parties/{id}/briefing', 'WebController@crmPartyBriefing');
+$router->get('/crm/parties/{id}/intake', 'WebController@crmTechIntakeWorkbook');
+$router->get('/crm/intake', 'WebController@crmTechIntakeIndex');
 $router->get('/crm/parties/{id}', 'WebController@crmPartyDetail');
 $router->get('/crm/import-receivables', 'WebController@crmImportReceivables');
 $router->get('/crm/deals', 'WebController@crmDeals');
