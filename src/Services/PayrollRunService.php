@@ -11,6 +11,7 @@ use App\Repositories\PayrollRunRepository;
 use App\Repositories\PayrollSalaryStructureRepository;
 use App\Repositories\PayrollStatutoryRuleRepository;
 use App\Support\CompanyContext;
+use App\Support\PayrollCompanyProfile;
 use App\Support\PayrollStatutoryDefaults;
 
 class PayrollRunService
@@ -22,6 +23,7 @@ class PayrollRunService
     private PayrollEstablishmentRepository $establishments;
     private PayrollSalaryStructureRepository $salaries;
     private PayrollStatutoryRuleRepository $rules;
+    private PayrollAttendanceService $attendance;
     private Database $database;
 
     public function __construct()
@@ -34,6 +36,7 @@ class PayrollRunService
         $this->salaries = new PayrollSalaryStructureRepository();
         $this->rules = new PayrollStatutoryRuleRepository();
         $this->database = new Database();
+        $this->attendance = new PayrollAttendanceService();
     }
 
     /**
@@ -79,12 +82,19 @@ class PayrollRunService
         if (!$run) {
             throw new PayrollException('Payroll run not found.');
         }
+        $this->assertActiveCompany((int)$run['company_id']);
         $run['lines'] = $this->lines->listForRun($id);
         $run['totals'] = $this->totals($run['lines']);
-        $est = $this->establishments->findByCompanyId((int)$run['company_id']);
+        $est = $this->establishments->findByCompanyId((int)$run['company_id']) ?? [];
         $run['overtime_hint'] = (($est['establishment_type'] ?? '') === 'mine')
-            ? 'Mines: enter underground/surface OT hours. Multiplier is 2× daily Code wages.'
-            : 'Factories: enter OT hours. Multiplier is 2× daily Code wages.';
+            ? 'Mines: record underground/surface OT hours on Attendance. Multiplier is 2× daily Code wages.'
+            : 'Factories: OT hours come from Attendance. Multiplier is 2× daily Code wages.';
+        $run['attendance_stale'] = $this->attendance->changedAfter(
+            isset($run['processed_at']) ? (string)$run['processed_at'] : null,
+            (int)$run['company_id'],
+            (int)$run['period_year'],
+            (int)$run['period_month']
+        );
         return $run;
     }
 
@@ -100,6 +110,7 @@ class PayrollRunService
         if (!$run) {
             throw new PayrollException('Payroll run not found.');
         }
+        $this->assertActiveCompany((int)$run['company_id']);
         if (($run['status'] ?? '') === 'locked') {
             throw new PayrollException('This run is locked and cannot be reprocessed.');
         }
@@ -114,16 +125,11 @@ class PayrollRunService
         $est = $this->ensureEstablishment($companyId);
         $employees = $this->assertEmployeesReady($companyId, $periodStart, $periodEnd);
         $headcount = $this->employees->countCovered($companyId, $periodEnd);
+        $est = $this->applyStatutoryCoverage($companyId, $est, $headcount);
         $est['employee_count'] = $headcount;
         $est['employee_count_snapshot'] = $headcount;
-        if (trim((string)($est['pf_code'] ?? '')) !== '') {
-            $est['pf_registered'] = 1;
-        }
-        if (trim((string)($est['esi_code'] ?? '')) !== '') {
-            $est['esi_registered'] = 1;
-        }
 
-        $inputMap = $this->mergeInputs($id, $lineInputs);
+        $inputMap = $this->attendance->inputsForPeriod($companyId, $year, $month, $calendarDays);
         $dbRules = $this->rules->payloadsForDate($periodEnd);
         $rules = $dbRules !== [] ? $dbRules : PayrollStatutoryDefaults::forDate($periodEnd);
         $engine = new PayrollStatutoryEngine($rules);
@@ -164,12 +170,6 @@ class PayrollRunService
             }
             $this->runs->setStatus($id, 'processed', (int)($actor['id'] ?? 0));
             $this->establishments->updateHeadcount($companyId, $headcount);
-            if ($headcount >= 10 && empty($est['gratuity_registered'])) {
-                $this->establishments->upsertForCompany($companyId, array_merge($est, ['gratuity_registered' => 1]));
-            }
-            if ($headcount >= 20 && empty($est['pf_registered'])) {
-                $this->establishments->upsertForCompany($companyId, array_merge($est, ['pf_registered' => 1]));
-            }
             $this->database->commit();
         } catch (\Throwable $e) {
             $this->database->rollback();
@@ -190,8 +190,17 @@ class PayrollRunService
         if (!$run) {
             throw new PayrollException('Payroll run not found.');
         }
+        $this->assertActiveCompany((int)$run['company_id']);
         if (($run['status'] ?? '') !== 'processed') {
             throw new PayrollException('Process the run before locking it.');
+        }
+        if ($this->attendance->changedAfter(
+            isset($run['processed_at']) ? (string)$run['processed_at'] : null,
+            (int)$run['company_id'],
+            (int)$run['period_year'],
+            (int)$run['period_month']
+        )) {
+            throw new PayrollException('Attendance changed after the last calculation. Recalculate, then lock.');
         }
         $this->runs->setStatus($id, 'locked', (int)($actor['id'] ?? 0));
         return $this->getRun($id, $actor);
@@ -208,6 +217,7 @@ class PayrollRunService
         if (!$run) {
             throw new PayrollException('Payroll run not found.');
         }
+        $this->assertActiveCompany((int)$run['company_id']);
         $line = $this->lines->findForEmployee($runId, $employeeId);
         if (!$line) {
             throw new PayrollException('Payslip not found for that employee.');
@@ -269,16 +279,61 @@ class PayrollRunService
     /**
      * @return array<string,mixed>
      */
+    private function assertActiveCompany(int $companyId): void
+    {
+        $active = (int)(CompanyContext::getActiveCompanyId() ?? 0);
+        if ($active <= 0) {
+            throw new PayrollException('Select a company before using payroll.');
+        }
+        if ($companyId !== $active) {
+            throw new PayrollException('This payroll record belongs to another company. Switch company and try again.');
+        }
+    }
+
     private function ensureEstablishment(int $companyId): array
     {
         $row = $this->establishments->findByCompanyId($companyId);
         if ($row) {
             return $row;
         }
-        return $this->establishments->upsertForCompany(
-            $companyId,
-            PayrollStatutoryDefaults::establishmentDefaults('company', 'commercial')
-        );
+        $profile = PayrollCompanyProfile::establishmentDefaultsForCompany($companyId);
+        if ($profile) {
+            return $this->establishments->upsertForCompany($companyId, $profile);
+        }
+        throw new PayrollException('Confirm this company legal form and establishment type once under Establishments.');
+    }
+
+    /**
+     * @param array<string,mixed> $est
+     * @return array<string,mixed>
+     */
+    private function applyStatutoryCoverage(int $companyId, array $est, int $headcount): array
+    {
+        if (trim((string)($est['pf_code'] ?? '')) !== '') {
+            $est['pf_registered'] = 1;
+        }
+        if (trim((string)($est['esi_code'] ?? '')) !== '') {
+            $est['esi_registered'] = 1;
+        }
+        if ($headcount >= 20) {
+            $est['pf_registered'] = 1;
+        }
+        if ($headcount >= 10) {
+            $est['gratuity_registered'] = 1;
+            if (($est['establishment_type'] ?? '') !== 'mine') {
+                $est['esi_registered'] = 1;
+            }
+        }
+        $type = (string)($est['establishment_type'] ?? '');
+        if ($type === 'factory' || $type === 'mine') {
+            $est['pf_registered'] = 1;
+            $est['gratuity_registered'] = 1;
+        }
+        if ($type === 'factory') {
+            $est['esi_registered'] = 1;
+        }
+        $this->establishments->upsertForCompany($companyId, $est);
+        return $this->establishments->findByCompanyId($companyId) ?? $est;
     }
 
     /**

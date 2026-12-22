@@ -38,6 +38,11 @@ class DispatchServiceTest extends DatabaseTestCase
             'created_by' => $this->userId,
         ]);
     }
+
+    private function invoiceNo(): string
+    {
+        return 'INV-' . $this->uniqueSuffix();
+    }
     
     public function testCreateDispatch(): void
     {
@@ -50,15 +55,66 @@ class DispatchServiceTest extends DatabaseTestCase
             'product_rate' => 1200,
             'vehicle_no' => 'TRK-001',
             'remarks' => 'Test dispatch',
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
-        $dispatch = $this->dispatchService->createDispatch($dispatchData);
+        $dispatch =         $this->dispatchService->createDispatch($dispatchData);
         
         $this->assertNotNull($dispatch);
         $this->assertEquals($dispatchData['dispatch_qty_trucks'], $dispatch->dispatchQtyTrucks);
         $this->assertEquals($dispatchData['vehicle_no'], $dispatch->vehicleNo);
         $this->assertEquals($dispatchData['remarks'], $dispatch->remarks);
+    }
+
+    public function testCannotDispatchWhileDirectorApprovalIsPending(): void
+    {
+        $order = $this->createTestOrder();
+        (new \App\Core\Database())->execute(
+            "UPDATE orders SET credit_gate_status = 'pending_director' WHERE id = ?",
+            [$order->id]
+        );
+
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('waiting for Director credit approval');
+        $this->dispatchService->createDispatch([
+            'order_id' => $order->id,
+            'dispatch_date' => '2024-10-02',
+            'dispatch_qty_trucks' => 1,
+            'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
+            'dispatched_by' => $this->userId
+        ]);
+    }
+
+    public function testCannotDispatchWithoutBusyInvoice(): void
+    {
+        $order = $this->createTestOrder();
+
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage(DispatchService::INVOICE_REQUIRED);
+        $this->dispatchService->createDispatch([
+            'order_id' => $order->id,
+            'dispatch_date' => '2024-10-02',
+            'dispatch_qty_trucks' => 1,
+            'product_rate' => 1200,
+            'dispatched_by' => $this->userId
+        ]);
+    }
+
+    public function testManualDispatchIsClosed(): void
+    {
+        $order = $this->createTestOrder();
+
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage(DispatchService::INVOICE_REQUIRED);
+        $this->dispatchService->createManualDispatch([
+            'order_id' => $order->id,
+            'dispatch_date' => '2024-10-02',
+            'dispatch_qty_trucks' => 1,
+            'product_rate' => 1200,
+            'dispatched_by' => $this->userId
+        ]);
     }
     
     public function testCannotDispatchMoreThanOrdered(): void
@@ -73,6 +129,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-02',
             'dispatch_qty_trucks' => 60, // More than ordered
             'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
@@ -89,6 +146,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-02',
             'dispatch_qty_trucks' => 30,
             'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
@@ -103,6 +161,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-03',
             'dispatch_qty_trucks' => 25, // Only 20 remaining
             'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
@@ -119,6 +178,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-02',
             'dispatch_qty_trucks' => 20,
             'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
@@ -131,6 +191,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-03',
             'dispatch_qty_trucks' => 15,
             'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
@@ -143,6 +204,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-04',
             'dispatch_qty_trucks' => 15, // Total: 20 + 15 + 15 = 50
             'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
@@ -164,6 +226,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-02',
             'dispatch_qty_trucks' => 25,
             'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
@@ -186,6 +249,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-02',
             'dispatch_qty_trucks' => 25,
             'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
@@ -196,6 +260,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-03',
             'dispatch_qty_trucks' => 20,
             'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
@@ -222,6 +287,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'dispatch_date' => '', // Empty date
             'dispatch_qty_trucks' => 25,
             'product_rate' => 1200,
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         
@@ -239,6 +305,7 @@ class DispatchServiceTest extends DatabaseTestCase
             'order_id' => $order->id,
             'dispatch_date' => '2024-10-02',
             'dispatch_qty_trucks' => 0, // Zero quantity
+            'busy_invoice_no' => $this->invoiceNo(),
             'dispatched_by' => $this->userId
         ];
         

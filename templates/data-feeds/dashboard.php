@@ -1,3 +1,5 @@
+<?php $canUpload = (new \App\Services\DataFeedPolicy())->can($user['role'] ?? null, \App\Services\DataFeedPolicy::UPLOAD); ?>
+<?php include __DIR__ . '/../partials/accounts-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
         <div>
@@ -8,9 +10,11 @@
             <a href="/data-feeds/unmatched" class="btn btn-outline-warning">
                 <i class="bi bi-person-x me-1"></i>Unmatched parties
             </a>
+            <?php if ($canUpload): ?>
             <a href="/data-feeds/upload" class="btn btn-primary">
                 <i class="bi bi-upload me-1"></i>Upload a file
             </a>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -19,7 +23,6 @@
 <div id="success-container" class="error-message"></div>
 
 <?php $feedKey = 'ledger'; $mode = 'group'; include __DIR__ . '/../partials/data-as-of-banner.php'; ?>
-<div class="mb-3"></div>
 <?php $feedKey = 'dispatch_day_file'; $mode = 'group'; include __DIR__ . '/../partials/data-as-of-banner.php'; ?>
 
 <div class="card mt-4">
@@ -65,7 +68,7 @@ async function loadDashboard() {
             const state = fresh.state || 'missing';
             const badge = stateBadge(state);
             const last = run
-                ? `<a href="/data-feeds/runs/${run.id}">#${run.id} ${escapeHtml(run.status)}</a><div class="small text-muted">${escapeHtml(run.original_filename || '')}</div>`
+                ? `<a href="/data-feeds/runs/${run.id}">#${run.id} ${escapeHtml(run.status === 'validated' && Number(run.rows_rejected) > 0 ? 'validated · promote blocked' : run.status)}</a><div class="small text-muted">${escapeHtml(run.original_filename || '')}</div>`
                 : '<span class="text-muted">None</span>';
             return `<tr>
                 <td>${escapeHtml(feed.display_name)}</td>
@@ -76,7 +79,9 @@ async function loadDashboard() {
                 <td>${fresh.as_of ? formatDateTime(fresh.as_of) : '—'}</td>
                 <td>${badge}</td>
                 <td class="text-end">
+                    <?php if ($canUpload): ?>
                     <a class="btn btn-sm btn-outline-primary" href="/data-feeds/upload?feed_key=${encodeURIComponent(feed.feed_key)}&company_id=${feed.company_id}">Re-upload</a>
+                    <?php endif; ?>
                 </td>
             </tr>`;
         }).join('');
@@ -87,12 +92,13 @@ async function loadDashboard() {
 
 function stateBadge(state) {
     const map = {
-        fresh: 'success',
-        late: 'warning',
-        stale: 'danger',
-        missing: 'danger',
-        missing_entity: 'danger'
+        fresh: ['success', 'Up to date'],
+        late: ['warning', 'Late'],
+        stale: ['danger', 'Outdated'],
+        missing: ['danger', 'Not uploaded'],
+        missing_entity: ['danger', 'Incomplete']
     };
-    return `<span class="badge bg-${map[state] || 'secondary'}">${escapeHtml(state)}</span>`;
+    const [tone, label] = map[state] || ['secondary', state];
+    return `<span class="badge bg-${tone}">${escapeHtml(label)}</span>`;
 }
 </script>

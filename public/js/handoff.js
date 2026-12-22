@@ -208,7 +208,8 @@
         if (!orderId) return;
         const opts = {
             canAckSales: false,
-            canAckAccounts: true,
+            canAckAccounts: root.getAttribute('data-can-ack') === '1',
+            canCreate: root.getAttribute('data-can-create') === '1',
             canSupersede: false
         };
         try {
@@ -224,6 +225,10 @@
             return;
         }
 
+        if (!opts.canCreate) {
+            root.innerHTML = '<p class="text-muted small mb-0">No Dispatch→Accounts packet yet.</p>';
+            return;
+        }
         root.innerHTML = '<p class="small text-muted">Create the Dispatch→Accounts packet on delivery confirmation. It is the source of truth for the Busy manual bridge.</p>'
             + '<div class="row g-2">'
             + '<div class="col-md-4"><label class="form-label small">Delivery date</label><input type="date" class="form-control" id="odDate"></div>'
@@ -295,11 +300,16 @@
         if (createBtn) {
             createBtn.addEventListener('click', async function () {
                 try {
+                    const orderNo = document.getElementById('accOrderNo').value.trim();
+                    if (!orderNo) {
+                        showBox('handoffError', 'Enter the order number.', true);
+                        return;
+                    }
                     await apiCall('/api/crm/handoffs', {
                         method: 'POST',
                         body: JSON.stringify({
                             packet_type: 'dispatch_to_accounts',
-                            order_id: Number(document.getElementById('accOrderId').value),
+                            order_no: orderNo,
                             dispatch_id: document.getElementById('accDispatchId').value || null,
                             payload: {
                                 delivery_date: document.getElementById('accDeliveryDate').value,

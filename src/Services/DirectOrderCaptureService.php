@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Core\Database;
 use App\Repositories\CrmDealRepository;
+use App\Support\DispatchSchema;
 use App\Support\OrderSchema;
 use App\Support\TableSchema;
 
@@ -42,35 +43,38 @@ class DirectOrderCaptureService
         $qtyMode = TableSchema::hasColumn('orders', 'order_qty_mode') ? 'o.order_qty_mode' : "'trucks' AS order_qty_mode";
         $weight = TableSchema::hasColumn('orders', 'order_weight_tons') ? 'o.order_weight_tons' : 'NULL AS order_weight_tons';
         $tons = TableSchema::hasColumn('orders', 'tons_per_truck') ? 'o.tons_per_truck' : '40 AS tons_per_truck';
-        $rate = TableSchema::hasColumn('dispatches', 'product_rate')
-            ? "(
-                        SELECT d.product_rate
-                        FROM dispatches d
-                        WHERE d.order_id = o.id AND d.product_rate IS NOT NULL
-                        ORDER BY d.id DESC
-                        LIMIT 1
-                    ) AS last_rate"
-            : 'NULL AS last_rate';
+        // The most recent order can be undispatched. Find the latest usable
+        // dispatch independently, even for grades outside the last 40 orders.
+        $rates = [];
+        if (TableSchema::hasColumn('dispatches', 'product_rate')) {
+            $active = DispatchSchema::activeDispatchWhere('d');
+            $rates = array_column($this->database->fetchAll(
+                "SELECT product_id, product_rate FROM (
+                    SELECT o.product_id, d.product_rate,
+                           ROW_NUMBER() OVER (PARTITION BY o.product_id ORDER BY d.dispatch_date DESC, d.id DESC) AS rn
+                    FROM orders o
+                    JOIN dispatches d ON d.order_id = o.id
+                    WHERE o.party_id = ? AND d.product_rate > 0 AND {$active}
+                 ) ranked WHERE rn = 1",
+                [$partyId]
+            ), 'product_rate', 'product_id');
+        }
         $history = $this->database->fetchAll(
-            "SELECT p.id AS product_id, p.code, p.name,
-                    o.order_qty_trucks, {$qtyMode}, {$weight}, {$tons},
-                    o.order_date,
-                    {$rate}
-             FROM orders o
-             JOIN products p ON p.id = o.product_id
-             WHERE o.party_id = ?
-             ORDER BY o.order_date DESC, o.id DESC
-             LIMIT 40",
+            "SELECT ranked.*, p.code, p.name FROM (
+                SELECT o.id, o.product_id, o.order_qty_trucks, {$qtyMode}, {$weight}, {$tons}, o.order_date,
+                       ROW_NUMBER() OVER (PARTITION BY o.product_id ORDER BY o.order_date DESC, o.id DESC) AS rn
+                FROM orders o WHERE o.party_id = ?
+             ) ranked
+             JOIN products p ON p.id = ranked.product_id
+             WHERE ranked.rn = 1
+             ORDER BY ranked.order_date DESC, ranked.id DESC",
             [$partyId]
         );
 
         $grades = [];
         foreach ($history as $row) {
             $pid = (int)$row['product_id'];
-            if (isset($grades[$pid])) {
-                continue;
-            }
-            $grades[$pid] = [
+            $grades[] = [
                 'product_id' => $pid,
                 'code' => $row['code'],
                 'name' => $row['name'],
@@ -78,7 +82,7 @@ class DirectOrderCaptureService
                 'order_qty_mode' => $row['order_qty_mode'],
                 'order_weight_tons' => $row['order_weight_tons'] !== null ? (float)$row['order_weight_tons'] : null,
                 'tons_per_truck' => (float)($row['tons_per_truck'] ?? 40),
-                'last_rate' => $row['last_rate'] !== null ? (float)$row['last_rate'] : null,
+                'last_rate' => isset($rates[$pid]) ? (float)$rates[$pid] : null,
                 'last_order_date' => $row['order_date'],
             ];
         }
@@ -111,7 +115,7 @@ class DirectOrderCaptureService
 
         return [
             'party_id' => $partyId,
-            'recent_grades' => array_values($grades),
+            'recent_grades' => $grades,
             'open_deals' => $openDeals,
         ];
     }
@@ -138,9 +142,7 @@ class DirectOrderCaptureService
             throw new CreditGateException('At least one grade and quantity is required.');
         }
 
-        $proposed = isset($input['proposed_order_value']) && $input['proposed_order_value'] !== ''
-            ? (float)$input['proposed_order_value']
-            : $this->estimateValue($lines);
+        $proposed = $this->confirmedEstimate($input);
         $reason = trim((string)($input['rep_reason'] ?? $input['reason'] ?? ''));
 
         $evaluation = $this->gate->evaluate($partyId, $companyId, $proposed);
@@ -178,6 +180,7 @@ class DirectOrderCaptureService
                     'delivery_frequency_days' => $input['delivery_frequency_days'] ?? null,
                     'trucks_per_delivery' => $input['trucks_per_delivery'] ?? null,
                     'total_deliveries' => $input['total_deliveries'] ?? null,
+                    'deal_id' => $optionalDealId,
                 ]));
             }
 
@@ -258,20 +261,21 @@ class DirectOrderCaptureService
         return $lines;
     }
 
-    /**
-     * @param array<int,array<string,mixed>> $lines
-     */
-    private function estimateValue(array $lines): float
+    private function confirmedEstimate(array $input): float
     {
-        $total = 0.0;
-        foreach ($lines as $line) {
-            $rate = isset($line['last_rate']) ? (float)$line['last_rate'] : 0.0;
-            $tonnes = (float)($line['order_weight_tons'] ?? 0);
-            if ($rate > 0 && $tonnes > 0) {
-                $total += $rate * $tonnes;
-            }
+        // Match the DECIMAL(14,2) override snapshot; never coerce junk or
+        // silently round a fraction of a paisa down to a zero-value order.
+        $raw = $input['proposed_order_value'] ?? null;
+        $amount = is_numeric($raw) ? (float)$raw : 0.0;
+        if (!is_finite($amount) || $amount < 0.01 || $amount > 999999999999.99
+            || round($amount, 2) !== $amount
+            || (is_string($raw) && !preg_match('/^\d+(?:\.\d{1,2})?$/D', trim($raw)))) {
+            throw new CreditGateException('Enter a positive order amount for all grades, with up to two decimal places.');
+        }
+        if (!in_array($input['estimate_confirmed'] ?? null, [true, 1, '1'], true)) {
+            throw new CreditGateException('Confirm the order amount for all grades before submitting.');
         }
 
-        return round($total, 2);
+        return $amount;
     }
 }

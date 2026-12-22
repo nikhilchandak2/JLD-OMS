@@ -1,3 +1,7 @@
+<?php
+$canResolve = (new \App\Services\DataFeedPolicy())->can($user['role'] ?? null, \App\Services\DataFeedPolicy::RESOLVE_ALIAS);
+include __DIR__ . '/../partials/accounts-nav.php';
+?>
 <div class="page-header">
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-0">
@@ -6,7 +10,7 @@
         </ol>
     </nav>
     <h1 class="page-title mt-2">Unmatched parties</h1>
-    <p class="page-subtitle mb-0">Names and codes from uploaded files that do not match a party. Resolving one writes an alias so it is never asked again. Parties are never auto-created.</p>
+    <p class="page-subtitle mb-0">Names and codes from uploaded files that do not match a party. Matching one saves an alias so it is never asked again. Parties are never created automatically.</p>
 </div>
 
 <div id="error-container" class="error-message"></div>
@@ -15,27 +19,48 @@
 <div class="card">
     <div class="card-body">
         <div class="table-responsive">
-            <table class="table" id="unmatchedTable">
+            <table class="table align-middle" id="unmatchedTable">
                 <thead>
                     <tr>
                         <th>Source</th>
                         <th>Identifier</th>
                         <th>Name in file</th>
                         <th>Company / date</th>
-                        <th>Map to party id</th>
+                        <th>Match to party</th>
                     </tr>
                 </thead>
-                <tbody></tbody>
+                <tbody>
+                    <tr><td colspan="5" class="text-muted text-center">Loading…</td></tr>
+                </tbody>
             </table>
         </div>
     </div>
 </div>
 
 <script>
+const canResolveAlias = <?= $canResolve ? 'true' : 'false' ?>;
+let partyOptions = [];
+
 document.addEventListener('DOMContentLoaded', loadUnmatched);
+
+function partySelectHtml() {
+    return '<select class="form-select form-select-sm" name="party_id" required>' +
+        '<option value="">Choose a party</option>' +
+        partyOptions.map(party => `<option value="${Number(party.id)}">${escapeHtml(party.name)}</option>`).join('') +
+        '</select>';
+}
+
+async function loadPartyOptions() {
+    if (!canResolveAlias || partyOptions.length) return;
+    const response = await fetch('/api/parties');
+    const result = await response.json();
+    if (!result.success) throw new Error(result.error || 'Could not load parties');
+    partyOptions = (result.data || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
 
 async function loadUnmatched() {
     try {
+        await loadPartyOptions();
         const response = await apiCall('/api/data-feeds/unmatched');
         const items = response.data || [];
         const tbody = document.querySelector('#unmatchedTable tbody');
@@ -49,10 +74,10 @@ async function loadUnmatched() {
             <td>${escapeHtml(item.party_name || item.party_code || '')}</td>
             <td>${escapeHtml(item.company_name)} · ${escapeHtml(item.business_date)} · run #${item.run_id}</td>
             <td>
-                <form class="d-flex gap-2 alias-form" data-index="${i}">
-                    <input type="number" class="form-control form-control-sm" name="party_id" placeholder="Party id" required>
-                    <button class="btn btn-sm btn-primary" type="submit">Save alias</button>
-                </form>
+                ${canResolveAlias ? `<form class="d-flex gap-2 alias-form" data-index="${i}">
+                    ${partySelectHtml()}
+                    <button class="btn btn-sm btn-primary" type="submit">Save match</button>
+                </form>` : '<span class="text-muted">Accounts or CRM must match this party.</span>'}
             </td>
         </tr>`).join('');
         window.__unmatched = items;
@@ -69,6 +94,10 @@ async function submitAlias(e) {
     const index = parseInt(e.target.getAttribute('data-index'), 10);
     const item = (window.__unmatched || [])[index];
     const partyId = parseInt(e.target.party_id.value, 10);
+    if (!partyId) {
+        showError('Choose a party.');
+        return;
+    }
     try {
         await apiCall('/api/data-feeds/aliases', {
             method: 'POST',
@@ -78,7 +107,7 @@ async function submitAlias(e) {
                 party_id: partyId
             })
         });
-        showSuccess('Alias saved. Matching rows will be re-validated.');
+        showSuccess('Match saved. Matching rows will be checked again.');
         loadUnmatched();
     } catch (err) {
         showError(err.message);

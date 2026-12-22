@@ -1,11 +1,12 @@
+<?php include __DIR__ . '/partials/fleet-nav.php'; ?>
 <!-- Page Header -->
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-geo-alt me-2"></i>Live Tracking
+                <i class="bi bi-geo-alt me-2"></i>Live tracking
             </h1>
-            <p class="page-subtitle">Real-time vehicle location tracking</p>
+            <p class="page-subtitle">Current vehicle locations from WheelsEye. Sync pulls the latest positions into OMS.</p>
         </div>
         <div>
             <a class="btn btn-outline-secondary me-2" href="/tracking/wheelseye-data" title="View latest WheelsEye pulled payloads">
@@ -109,6 +110,14 @@
     }
 </style>
 <script>
+function omsNowStamp() {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date());
+    const get = type => parts.find(part => part.type === type).value;
+    return get('year') + '-' + get('month') + '-' + get('day') + ' ' + get('hour') + ':' + get('minute') + ':' + get('second');
+}
 const mapboxToken = <?= json_encode($mapbox_token ?? '') ?>;
 let map;
 let markers = {};
@@ -229,7 +238,7 @@ function loadTracking(options = {}) {
             if (trackingRes.sync_result) {
                 updateRouteUpdateStatus({
                     ...trackingRes.sync_result,
-                    last_run: new Date().toISOString().slice(0, 19).replace('T', ' ')
+                    last_run: omsNowStamp()
                 });
             }
         } else {
@@ -340,7 +349,7 @@ function syncFromWheelsEye() {
     })
         .then(r => r.json())
         .then(data => {
-            updateRouteUpdateStatus({ ...data, last_run: new Date().toISOString().slice(0, 19).replace('T', ' ') });
+            updateRouteUpdateStatus({ ...data, last_run: omsNowStamp() });
             if (data.success) {
                 showError(''); // clear any previous error
                 const msg = data.synced > 0

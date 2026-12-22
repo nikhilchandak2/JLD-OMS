@@ -9,6 +9,7 @@ use App\Repositories\FuelSensorRepository;
 use App\Models\Vehicle;
 use App\Models\GPSDevice;
 use App\Models\FuelSensor;
+use App\Support\FleetAccess;
 
 class VehicleController
 {
@@ -29,10 +30,7 @@ class VehicleController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -59,10 +57,7 @@ class VehicleController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -89,10 +84,7 @@ class VehicleController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -167,10 +159,7 @@ class VehicleController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -272,10 +261,7 @@ class VehicleController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -296,10 +282,7 @@ class VehicleController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         

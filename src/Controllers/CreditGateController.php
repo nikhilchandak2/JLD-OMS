@@ -64,7 +64,7 @@ class CreditGateController
 
             $status = $result['credit_gate']['credit_gate_status'] ?? 'cleared';
             $message = match ($status) {
-                'pending_director' => 'Order captured — pending Director confirmation. Dispatch may proceed.',
+                'pending_director' => 'Order captured — waiting for Director approval. Dispatch cannot start yet.',
                 'blocked' => 'Order captured but blocked until the Director decides.',
                 default => 'Order captured. Credit gate cleared.',
             };

@@ -1,7 +1,8 @@
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header mb-3">
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-1">
-            <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+            <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
             <li class="breadcrumb-item active">Overdue follow-ups</li>
         </ol>
     </nav>

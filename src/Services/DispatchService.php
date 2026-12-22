@@ -16,6 +16,8 @@ use App\Models\Order;
 
 class DispatchService
 {
+    public const INVOICE_REQUIRED = 'Dispatch updates only when a Busy invoice is uploaded or mapped.';
+
     private Database $database;
     private DispatchRepository $dispatchRepository;
     private OrderRepository $orderRepository;
@@ -86,66 +88,14 @@ class DispatchService
     }
     
     /**
-     * Manual dispatch from UI. E-way bill companies: one dispatch record per truck, each with its own E-way bill.
+     * Manual dispatch from the UI is closed. Order dispatch updates from a Busy invoice.
      *
      * @param array<int, array{tmp_name:string,name:string,size:int,error:int}> $ewayFiles
      * @return Dispatch[]
      */
     public function createManualDispatch(array $data, array $ewayFiles = []): array
     {
-        $order = $this->orderRepository->findById((int)$data['order_id']);
-        if (!$order) {
-            throw new \Exception('Order not found');
-        }
-
-        $qty = (int)($data['dispatch_qty_trucks'] ?? 0);
-        if ($qty <= 0) {
-            throw new \Exception('Dispatch quantity must be at least 1');
-        }
-
-        $docType = $order->transportDocType ?? 'rawana';
-        if ($docType === '') {
-            $company = $this->companyRepository->findById((int)$order->companyId);
-            $docType = $company?->transportDocType ?? 'rawana';
-        }
-
-        if ($docType === 'eway_bill') {
-            $trucks = $data['truck_eway_bills'] ?? [];
-            if (!is_array($trucks) || count($trucks) !== $qty) {
-                throw new \Exception("Provide E-way bill details for each of {$qty} truck(s).");
-            }
-
-            $created = [];
-            $fileService = new EwayBillFileService();
-            foreach ($trucks as $index => $truck) {
-                $ewayNo = trim((string)($truck['eway_bill_no'] ?? ''));
-                if ($ewayNo === '') {
-                    throw new \Exception('E-way bill number is required for truck ' . ($index + 1));
-                }
-
-                $record = $this->createDispatch([
-                    'order_id' => $order->id,
-                    'dispatch_date' => $data['dispatch_date'],
-                    'dispatch_qty_trucks' => 1,
-                    'product_rate' => (float)$data['product_rate'],
-                    'eway_bill_no' => $ewayNo,
-                    'remarks' => $data['remarks'] ?? null,
-                    'dispatched_by' => $data['dispatched_by'],
-                ]);
-
-                if (isset($ewayFiles[$index]) && ($ewayFiles[$index]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
-                    $path = $fileService->store($record->id, $order->id, $ewayFiles[$index]);
-                    $this->dispatchRepository->updateEwayBillFile($record->id, $path);
-                    $record = $this->getDispatchById($record->id) ?? $record;
-                }
-
-                $created[] = $record;
-            }
-
-            return $created;
-        }
-
-        return [$this->createDispatch($data)];
+        throw new \Exception(self::INVOICE_REQUIRED);
     }
 
     public function createDispatch(array $data): Dispatch
@@ -156,15 +106,20 @@ class DispatchService
             throw new \Exception("Order not found");
         }
 
-        $approval = $this->creditApprovalRepository->getForOrder($order->id);
-        if ($approval && ($approval['status'] ?? '') !== 'approved') {
-            $status = (string)($approval['status'] ?? 'pending');
-            throw new \Exception("Cannot dispatch until admin credit approval is granted. Current approval status: {$status}.");
+        if (\App\Support\OrderSchema::hasCreditGateColumns()) {
+            if (!$order->creditAllowsDispatch()) {
+                throw new \Exception('Cannot dispatch: this order is waiting for Director credit approval.');
+            }
+        } else {
+            $approval = $this->creditApprovalRepository->getForOrder($order->id);
+            if ($approval && ($approval['status'] ?? '') !== 'approved') {
+                $status = (string)($approval['status'] ?? 'pending');
+                throw new \Exception("Cannot dispatch until admin credit approval is granted. Current approval status: {$status}.");
+            }
         }
 
-        if (\App\Support\OrderSchema::hasCreditGateColumns()
-            && ($order->creditGateStatus ?? 'cleared') === 'blocked') {
-            throw new \Exception('Cannot dispatch: the Director has not cleared this order\'s credit gate.');
+        if (trim((string)($data['busy_invoice_no'] ?? '')) === '') {
+            throw new \Exception(self::INVOICE_REQUIRED);
         }
         
         // Validate business rules
@@ -241,6 +196,10 @@ class DispatchService
         $order = $this->orderRepository->findById($dispatch->orderId);
         if (!$order) {
             throw new \Exception("Associated order not found");
+        }
+
+        if (isset($data['dispatch_qty_trucks']) && trim((string)($dispatch->busyInvoiceNo ?? '')) === '') {
+            throw new \Exception(self::INVOICE_REQUIRED);
         }
         
         // If updating quantity on an active dispatch, validate the new total doesn't exceed order quantity

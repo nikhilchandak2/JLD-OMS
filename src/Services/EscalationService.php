@@ -233,6 +233,30 @@ class EscalationService
     }
 
     /**
+     * First inbox open fills automatic items when the nightly job has not succeeded today.
+     * Kept off inbox() so list reads stay cheap.
+     *
+     * @param array{id:?int,role:?string} $actor
+     */
+    public function refreshIfNightlyHasNotRun(array $actor): void
+    {
+        $this->policy->assertCan($actor['role'] ?? null, DormancyPolicy::VIEW_ESCALATIONS);
+        $today = (new \DateTimeImmutable('now', new \DateTimeZone($this->config['timezone'])))->format('Y-m-d');
+        $job = (new \App\Repositories\CrmJobRunRepository())->latestOk((string)$this->config['job_name']);
+        $asOf = is_array($job['summary'] ?? null) ? (string)($job['summary']['as_of'] ?? '') : '';
+        if ($asOf === $today) {
+            return;
+        }
+
+        try {
+            $dormancy = (new DormancyService())->rebuild($today);
+            $this->applyNightly($today, $dormancy['rows']);
+        } catch (\Throwable $e) {
+            error_log('Escalation first-open refresh: ' . $e->getMessage());
+        }
+    }
+
+    /**
      * @param array{id:?int,role:?string} $actor
      * @return array<string,mixed>
      */

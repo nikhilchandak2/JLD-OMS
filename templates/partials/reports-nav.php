@@ -1,19 +1,16 @@
 <?php
-$reportsUri = $_SERVER['REQUEST_URI'] ?? '';
-$onPartywise = strpos($reportsUri, '/reports/daily-dispatch') === false && strpos($reportsUri, '/reports') === 0;
-$onDailyDispatch = strpos($reportsUri, '/reports/daily-dispatch') === 0;
+$reportsLinks = require __DIR__ . '/reports-links.php';
+$reportsPath = rtrim((string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH), '/') ?: '/';
+$reportsCurrent = match (true) {
+    in_array($reportsPath, ['/analytics/orders', '/analytics/dispatches'], true) => '/orders/analytics',
+    str_starts_with($reportsPath, '/reports/daily-dispatch') => '/reports/daily-dispatch',
+    default => $reportsPath,
+};
 ?>
-<ul class="nav nav-pills mb-4">
-    <?php if (in_array($user['role'] ?? '', ['admin', 'view'])): ?>
-    <li class="nav-item">
-        <a class="nav-link <?= $onPartywise ? 'active' : '' ?>" href="/reports">
-            <i class="bi bi-people me-1"></i> Party-wise Report
-        </a>
-    </li>
-    <?php endif; ?>
-    <li class="nav-item">
-        <a class="nav-link <?= $onDailyDispatch ? 'active' : '' ?>" href="/reports/daily-dispatch">
-            <i class="bi bi-calendar-day me-1"></i> Daily Dispatch Report
-        </a>
-    </li>
-</ul>
+<?php if (count($reportsLinks) > 1): ?>
+<nav class="dispatch-tabs reports-tabs" aria-label="Report pages">
+    <?php foreach ($reportsLinks as $path => $label): ?>
+        <a href="<?= $path ?>" <?= $reportsCurrent === $path ? 'aria-current="page"' : '' ?>><?= htmlspecialchars($label) ?></a>
+    <?php endforeach; ?>
+</nav>
+<?php endif; ?>

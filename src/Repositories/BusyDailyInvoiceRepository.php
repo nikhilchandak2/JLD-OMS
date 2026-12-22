@@ -6,6 +6,14 @@ use App\Core\Database;
 
 class BusyDailyInvoiceRepository
 {
+    public const REVIEW_PREFIX = 'Accounts review: ';
+
+    // Classify legacy rows without repairing stored mappings while listing or selecting a batch.
+    private const UNMAPPED = "(bdi.mapping_status = 'unmapped'
+        OR (bdi.mapping_status = 'mapped' AND (bdi.order_id IS NULL OR bdi.order_id = 0)))";
+    private const OPEN = "(" . self::UNMAPPED . " OR bdi.mapping_status = 'error')";
+    private const ACCOUNTS_REVIEW = self::OPEN . ' AND bdi.error_message LIKE ?';
+
     private Database $database;
 
     public function __construct()
@@ -108,6 +116,18 @@ class BusyDailyInvoiceRepository
         return $row ?: null;
     }
 
+    public function findById(int $id): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $row = $this->database->fetch(
+            'SELECT * FROM busy_daily_invoices WHERE id = ? LIMIT 1',
+            [$id]
+        );
+        return $row ?: null;
+    }
+
     /**
      * Re-open a row that was wrongly flipped to error during an older remap run.
      * Does not change party/product/invoice fields or company_id.
@@ -117,54 +137,14 @@ class BusyDailyInvoiceRepository
         if ($id <= 0) {
             return;
         }
-        if ($errorMessage !== null && $errorMessage !== '') {
-            $this->database->execute(
-                "UPDATE busy_daily_invoices
-                 SET mapping_status = 'unmapped',
-                     order_id = NULL,
-                     dispatch_id = NULL,
-                     error_message = ?
-                 WHERE id = ?
-                   AND mapping_status IN ('unmapped', 'error')",
-                [$errorMessage, $id]
-            );
-            return;
-        }
         $this->database->execute(
-            "UPDATE busy_daily_invoices
+            "UPDATE busy_daily_invoices bdi
              SET mapping_status = 'unmapped',
                  order_id = NULL,
-                 dispatch_id = NULL
-             WHERE id = ?
-               AND mapping_status IN ('unmapped', 'error')",
-            [$id]
-        );
-    }
-
-    /** Rows marked mapped but missing order_id — treat as unmapped for KPI/remap. */
-    public function normalizeOrphanMappedRows(): void
-    {
-        $this->database->execute(
-            "UPDATE busy_daily_invoices
-             SET mapping_status = 'unmapped',
-                 error_message = COALESCE(
-                     NULLIF(error_message, ''),
-                     'Previously marked mapped without an order link — use Remap'
-                 )
-             WHERE mapping_status = 'mapped'
-               AND (order_id IS NULL OR order_id = 0)"
-        );
-    }
-
-    /** Bulk recovery: error → unmapped (invoice fields preserved). */
-    public function reopenErrorsAsUnmapped(): void
-    {
-        $this->database->execute(
-            "UPDATE busy_daily_invoices
-             SET mapping_status = 'unmapped',
-                 order_id = NULL,
-                 dispatch_id = NULL
-             WHERE mapping_status = 'error'"
+                 dispatch_id = NULL,
+                 error_message = COALESCE(NULLIF(?, ''), error_message)
+             WHERE bdi.id = ? AND " . self::OPEN,
+            [$errorMessage, $id]
         );
     }
 
@@ -176,7 +156,7 @@ class BusyDailyInvoiceRepository
      */
     public function findRemapCandidates(array $filters = []): array
     {
-        $where = ["bdi.mapping_status IN ('unmapped', 'error')"];
+        $where = [self::OPEN];
         $params = [];
 
         $date = trim((string)($filters['date'] ?? ''));
@@ -230,6 +210,17 @@ class BusyDailyInvoiceRepository
         return $this->database->fetchAll($sql, $params);
     }
 
+    public function countAccountsReview(int $companyId): ?int
+    {
+        if (!\App\Support\TableSchema::hasColumn('busy_daily_invoices', 'error_message')) {
+            return null;
+        }
+        return (int)$this->database->fetch(
+            'SELECT COUNT(*) AS total FROM busy_daily_invoices bdi WHERE bdi.company_id = ? AND ' . self::ACCOUNTS_REVIEW,
+            [$companyId, self::REVIEW_PREFIX . '%']
+        )['total'];
+    }
+
     /**
      * @param array<string, mixed> $filters
      * @return array{rows: list<array<string, mixed>>, total: int, summary: array<string, int|float>}
@@ -258,9 +249,15 @@ class BusyDailyInvoiceRepository
         }
 
         if (!empty($filters['mapping_status'])) {
-            if ($filters['mapping_status'] === 'open') {
-                // Unmapped + import/remap errors — anything still needing an order
-                $where[] = "bdi.mapping_status IN ('unmapped', 'error')";
+            if ($filters['mapping_status'] === 'accounts_review') {
+                $where[] = self::ACCOUNTS_REVIEW;
+                $params[] = self::REVIEW_PREFIX . '%';
+            } elseif ($filters['mapping_status'] === 'open') {
+                $where[] = self::OPEN;
+            } elseif ($filters['mapping_status'] === 'unmapped') {
+                $where[] = self::UNMAPPED;
+            } elseif ($filters['mapping_status'] === 'mapped') {
+                $where[] = "bdi.mapping_status = 'mapped' AND bdi.order_id > 0";
             } else {
                 $where[] = 'bdi.mapping_status = ?';
                 $params[] = $filters['mapping_status'];
@@ -287,13 +284,9 @@ class BusyDailyInvoiceRepository
             "SELECT
                 COUNT(*) AS total,
                 SUM(CASE WHEN bdi.mapping_status = 'mapped' AND bdi.order_id IS NOT NULL AND bdi.order_id > 0 THEN 1 ELSE 0 END) AS mapped,
-                SUM(CASE WHEN bdi.mapping_status = 'unmapped' THEN 1 ELSE 0 END) AS unmapped,
+                SUM(CASE WHEN " . self::UNMAPPED . " THEN 1 ELSE 0 END) AS unmapped,
                 SUM(CASE WHEN bdi.mapping_status = 'error' THEN 1 ELSE 0 END) AS errors,
-                SUM(CASE
-                    WHEN bdi.mapping_status IN ('unmapped', 'error')
-                         OR (bdi.mapping_status = 'mapped' AND (bdi.order_id IS NULL OR bdi.order_id = 0))
-                    THEN 1 ELSE 0
-                END) AS not_mapped,
+                SUM(CASE WHEN " . self::OPEN . " THEN 1 ELSE 0 END) AS not_mapped,
                 COALESCE(SUM(bdi.quantity_trucks), 0) AS trucks,
                 COALESCE(SUM(bdi.loading_weight_tons), 0) AS weight_tons
              FROM busy_daily_invoices bdi

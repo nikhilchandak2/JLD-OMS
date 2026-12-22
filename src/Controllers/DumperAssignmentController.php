@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Services\AuthService;
 use App\Core\Database;
+use App\Support\FleetAccess;
 
 class DumperAssignmentController
 {
@@ -23,9 +24,7 @@ class DumperAssignmentController
     public function listMachines(): void
     {
         header('Content-Type: application/json');
-        if (!$this->authService->getCurrentUser()) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         $sql = "SELECT * FROM excavating_machines WHERE is_active = 1 ORDER BY sort_order ASC, id ASC";
@@ -44,9 +43,7 @@ class DumperAssignmentController
     public function updateMachine(int $id): void
     {
         header('Content-Type: application/json');
-        if (!$this->authService->getCurrentUser()) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -71,9 +68,7 @@ class DumperAssignmentController
     public function getAssignments(): void
     {
         header('Content-Type: application/json');
-        if (!$this->authService->getCurrentUser()) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         $date = $_GET['date'] ?? date('Y-m-d');
@@ -137,9 +132,7 @@ class DumperAssignmentController
     public function addAssignment(): void
     {
         header('Content-Type: application/json');
-        if (!$this->authService->getCurrentUser()) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -175,9 +168,7 @@ class DumperAssignmentController
     public function removeAssignment(int $id): void
     {
         header('Content-Type: application/json');
-        if (!$this->authService->getCurrentUser()) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         $this->database->execute("DELETE FROM dumper_assignments WHERE id = ?", [$id]);

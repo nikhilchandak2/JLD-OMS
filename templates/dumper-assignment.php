@@ -1,15 +1,17 @@
+<?php include __DIR__ . '/partials/fleet-nav.php'; ?>
+<?php include __DIR__ . '/partials/fleet-dates.php'; ?>
 <!-- Page Header -->
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-truck me-2"></i>Dumper Assignment
+                <i class="bi bi-truck me-2"></i>Dumper assignment
             </h1>
-            <p class="page-subtitle">Assign dumpers to excavating machines by date (4–5 dumpers per machine)</p>
+            <p class="page-subtitle">Assign dumpers to excavating machines for one date. Each machine usually takes 4–5 dumpers.</p>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <label class="mb-0 fw-medium">Date</label>
-            <input type="date" class="form-control" id="assignmentDate" value="<?= date('Y-m-d') ?>" style="width: auto;">
+            <label class="mb-0 fw-medium" for="assignmentDate">Date</label>
+            <input type="date" class="form-control" id="assignmentDate" value="<?= htmlspecialchars($omsToday) ?>" style="width: auto;">
             <button class="btn btn-primary" onclick="loadAssignments()">
                 <i class="bi bi-arrow-clockwise me-1"></i> Load
             </button>

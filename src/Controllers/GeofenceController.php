@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Services\AuthService;
 use App\Services\GeofenceService;
+use App\Support\FleetAccess;
 
 class GeofenceController
 {
@@ -20,15 +21,15 @@ class GeofenceController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
         try {
-            $geofences = $this->geofenceService->getActiveGeofences();
+            $includeInactive = isset($_GET['include_inactive']) && (string)$_GET['include_inactive'] === '1';
+            $geofences = $includeInactive
+                ? $this->geofenceService->listGeofences(false)
+                : $this->geofenceService->getActiveGeofences();
             
             echo json_encode([
                 'success' => true,
@@ -44,10 +45,7 @@ class GeofenceController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -74,10 +72,7 @@ class GeofenceController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -114,10 +109,7 @@ class GeofenceController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         

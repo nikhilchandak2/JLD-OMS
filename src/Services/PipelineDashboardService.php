@@ -111,6 +111,10 @@ class PipelineDashboardService
         $this->policy->assertCan($actor['role'] ?? null, PipelineDashboardPolicy::VIEW);
         $resolved = $this->resolveFilters($actor, $filters);
         $asOf = $this->snapshots->latestAsOf();
+        if ($asOf === null) {
+            $today = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
+            $asOf = $this->rebuild($today)['as_of'];
+        }
         $canValue = $this->dealPolicy->can($actor['role'] ?? null, CrmDealPolicy::VIEW_DEAL_VALUE);
         $stages = $this->pipelineConfig['stages'];
         $empty = [

@@ -1,3 +1,4 @@
+<?php include __DIR__ . '/../partials/accounts-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
         <div>
@@ -74,7 +75,9 @@
 const params = new URLSearchParams(location.search);
 if (params.get('feed_key')) document.getElementById('feedKey').value = params.get('feed_key');
 if (params.get('company_id')) document.getElementById('companyId').value = params.get('company_id');
-document.getElementById('businessDate').value = new Date().toISOString().slice(0, 10);
+document.getElementById('businessDate').value = typeof omsToday === 'function'
+    ? omsToday()
+    : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
 document.getElementById('uploadForm').addEventListener('submit', async function (e) {
     e.preventDefault();

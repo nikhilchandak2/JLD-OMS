@@ -1,17 +1,18 @@
 <?php include __DIR__ . '/partials/dispatch-nav.php'; ?>
 
-<div class="page-header">
+<div class="page-header mb-3">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-arrow-left-right me-2"></i>Rejected &amp; Transferred Trucks
+                <i class="bi bi-arrow-left-right me-2" aria-hidden="true"></i>Rejected trucks
             </h1>
-            <p class="page-subtitle" id="rejectTransfersSubtitle">
-                Trucks rejected by parties, transferred to other orders, or sent for replacement
+            <p class="page-subtitle text-break">
+                <strong><?= htmlspecialchars($active_company['name'] ?? 'All companies', ENT_QUOTES, 'UTF-8') ?></strong>
+                · <span id="rejectTransfersSubtitle">Trucks the party refused, and whether they were transferred or credited.</span>
             </p>
         </div>
-        <button class="btn btn-primary" onclick="loadRejectTransfers()">
-            <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+        <button type="button" class="btn btn-outline-primary" onclick="loadRejectTransfers()">
+            <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i> Refresh
         </button>
     </div>
 </div>
@@ -39,7 +40,7 @@
                 </select>
             </div>
             <div class="col-md-3">
-                <button class="btn btn-outline-primary w-100" onclick="loadRejectTransfers(true)">
+                <button type="button" class="btn btn-primary w-100" onclick="loadRejectTransfers(true)">
                     <i class="bi bi-funnel me-1"></i> Apply Filters
                 </button>
             </div>
@@ -48,7 +49,7 @@
 </div>
 
 <div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center">
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
         <span><i class="bi bi-table me-2"></i>Rejection / Transfer Records</span>
         <small class="text-muted" id="rejectTransfersPaginationInfo">—</small>
     </div>
@@ -76,7 +77,7 @@
             </table>
         </div>
     </div>
-    <div class="card-footer d-flex justify-content-between align-items-center">
+    <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
         <button class="btn btn-sm btn-outline-secondary" id="rejectTransfersPrevBtn" onclick="changeRejectTransfersPage(-1)" disabled>Previous</button>
         <span class="small text-muted" id="rejectTransfersPageLabel">Page 1</span>
         <button class="btn btn-sm btn-outline-secondary" id="rejectTransfersNextBtn" onclick="changeRejectTransfersPage(1)" disabled>Next</button>
@@ -137,7 +138,8 @@ function buildRejectTransfersParams() {
 async function loadRejectTransfers(resetPage = false) {
     if (resetPage) rejectTransfersPage = 0;
     const tbody = document.querySelector('#rejectTransfersTable tbody');
-    tbody.innerHTML = '<tr><td colspan="11" class="text-center text-muted p-4">Loading…</td></tr>';
+    document.getElementById('rejectTransfersPaginationInfo').textContent = '—';
+    tbody.innerHTML = '<tr><td colspan="11" class="text-center text-muted p-4"><span role="status">Loading…</span></td></tr>';
 
     try {
         const response = await apiCall(`/api/dispatch-transfers?${buildRejectTransfersParams().toString()}`);
@@ -146,7 +148,10 @@ async function loadRejectTransfers(resetPage = false) {
         renderRejectTransfersTable();
         updateRejectTransfersPagination();
     } catch (error) {
-        tbody.innerHTML = `<tr><td colspan="11" class="text-center text-danger p-4">${escapeHtml(error.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="11" class="text-center p-4">
+            <span role="alert" class="text-danger">${escapeHtml(error.message || 'Could not load records.')}</span>
+            <button type="button" class="btn btn-outline-primary ms-2" onclick="loadRejectTransfers()">Retry</button>
+        </td></tr>`;
     }
 }
 

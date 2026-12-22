@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Core\Database;
 use App\Models\Order;
-use App\Models\Dispatch;
 use App\Repositories\OrderRepository;
 use App\Repositories\PartyRepository;
 use App\Repositories\ProductRepository;
@@ -18,6 +17,10 @@ use App\Support\OrderSchema;
 
 class BusyIntegrationService
 {
+    private const REVIEW = BusyDailyInvoiceRepository::REVIEW_PREFIX;
+    private const OTHER_COMPANY = self::REVIEW . 'Matching order belongs to another company. Check the invoice company before remapping.';
+    private const INACTIVE = self::REVIEW . 'Invoice links to an inactive dispatch. Check rejection or transfer history.';
+
     private Database $database;
     private OrderRepository $orderRepository;
     private PartyRepository $partyRepository;
@@ -61,44 +64,34 @@ class BusyIntegrationService
         try {
             $this->validateInvoiceData($invoiceData);
             $mapped = $this->mapInvoiceData($invoiceData);
-            $existingDispatch = $this->findActiveDispatchForInvoice((string)$mapped['invoice_no']);
-            if ($existingDispatch) {
-                $linkedOrder = $this->orderRepository->findById((int)$existingDispatch->orderId);
-                if ($linkedOrder) {
-                    $result = $this->upsertDispatchFromInvoice($linkedOrder, $mapped, $processedByUserId);
-                    $this->upsertDailyInvoiceRecord(
-                        $mapped,
-                        (int)$linkedOrder->companyId,
-                        'mapped',
-                        null,
-                        (int)$result['order_id'],
-                        (int)$result['dispatch_id'],
-                        $processedByUserId
-                    );
-                    $this->updateWebhookLog($logId, 'success', null);
-                    return array_merge($result, ['mapping_status' => 'mapped']);
-                }
-            }
             $companyId = $this->resolveCompanyId($mapped, $defaultCompanyId);
-            $partyForCompany = $this->findPartyByName($mapped['party_name']);
-            // Allowlisted parties: prefer configured company over upload switcher.
-            $allowlistCompanyId = $this->resolveAllowlistCompanyId($mapped['party_name']);
-            if ($allowlistCompanyId > 0) {
-                $companyId = $allowlistCompanyId;
-            } elseif ($partyForCompany) {
-                $companyId = $this->resolveCompanyIdForParty(
-                    (int)$partyForCompany->id,
-                    $companyId,
-                    null
-                );
+            $mapped['company_id'] = $companyId;
+            // Invoice numbers are globally unique. Never replace another company's ledger entry.
+            $stored = $this->busyDailyInvoicesTableExists()
+                ? $this->busyDailyInvoiceRepository->findByInvoiceNo($mapped['invoice_no']) : null;
+            if (!empty($stored['company_id']) && (int)$stored['company_id'] !== $companyId) {
+                throw new \RuntimeException(self::REVIEW . 'Invoice number already recorded under another company. Existing record unchanged.');
             }
-            $order = $this->findMatchingOrder($mapped, $companyId);
+            $review = null;
+            try {
+                $link = $this->existingInvoiceLink($mapped);
+                $order = $link['order'] ?? $this->findMatchingOrder($mapped, $companyId);
+            } catch (\DomainException $conflict) {
+                if (!empty($stored['order_id']) && $conflict->getMessage() !== self::INACTIVE) {
+                    throw $conflict; // Preserve existing mappings on conflicting uploads.
+                }
+                $order = null;
+                $review = $conflict->getMessage();
+            }
 
             if (!$order) {
+                if ($review === null && str_starts_with((string)($stored['error_message'] ?? ''), self::REVIEW)) {
+                    $review = $stored['error_message'];
+                }
                 $billingHint = OrderSchema::hasBillingPartyColumns()
                     ? ' For bill-to-another-party orders, Busy Party Name may match billing or delivery party; product and remaining trucks must also match.'
                     : '';
-                $message = 'No matching pending order found for billed-to "' . $mapped['party_name'] .
+                $message = $review ?? 'No matching pending order found for billed-to "' . $mapped['party_name'] .
                     '", product "' . $mapped['product_name'] . '".'
                     . ' Check company, product, remaining trucks, and party on the order.'
                     . $billingHint;
@@ -120,6 +113,7 @@ class BusyIntegrationService
             }
 
             $result = $this->upsertDispatchFromInvoice($order, $mapped, $processedByUserId);
+            unset($this->openOrdersByCompanyCache[$companyId]);
             $this->upsertDailyInvoiceRecord(
                 $mapped,
                 $companyId,
@@ -217,12 +211,6 @@ class BusyIntegrationService
             );
         }
 
-        // Recover rows older remap marked as error so "All unmapped" shows them again.
-        if (($filters['mapping_status'] ?? '') === 'open') {
-            $this->busyDailyInvoiceRepository->reopenErrorsAsUnmapped();
-        }
-        $this->busyDailyInvoiceRepository->normalizeOrphanMappedRows();
-
         $result = $this->busyDailyInvoiceRepository->findDaily($filters);
         $limit = isset($filters['limit']) ? (int)$filters['limit'] : count($result['rows']);
         $offset = isset($filters['offset']) ? (int)$filters['offset'] : 0;
@@ -254,14 +242,8 @@ class BusyIntegrationService
             );
         }
 
-        @ini_set('max_execution_time', '120');
-        @set_time_limit(120);
+        // The HTTP controller sets the request timeout. Do not cap the calling CLI process.
         $this->openOrdersByCompanyCache = [];
-
-        // Older remap runs flipped some unmatched rows to "error" via processInvoice.
-        // Put them back to unmapped before matching so they stay on the daily ledger.
-        $this->busyDailyInvoiceRepository->reopenErrorsAsUnmapped();
-        $this->busyDailyInvoiceRepository->normalizeOrphanMappedRows();
 
         if (!isset($filters['limit'])) {
             $filters['limit'] = 75;
@@ -270,8 +252,7 @@ class BusyIntegrationService
         $rows = $this->busyDailyInvoiceRepository->findRemapCandidates($filters);
         $batchLimit = (int)$filters['limit'];
         $details = [];
-        $activeCompanyId = CompanyContext::getActiveCompanyId();
-        $explainBudget = 3; // full explainNoMatch is O(companies×orders) — only a few per batch
+        $explainBudget = 3;
 
         foreach ($rows as $row) {
             $invoiceNo = (string)($row['invoice_no'] ?? '');
@@ -286,9 +267,12 @@ class BusyIntegrationService
                     continue;
                 }
 
-                $match = $this->findOrderForDailyInvoiceRow($row, $activeCompanyId);
-                if ($match === null) {
-                    if ($explainBudget > 0) {
+                $companyId = $mapped['company_id'];
+                $order = $this->findMatchingOrder($mapped, $companyId);
+                if (!$order) {
+                    if (str_starts_with((string)($row['error_message'] ?? ''), self::REVIEW)) {
+                        $reason = $row['error_message'];
+                    } elseif ($explainBudget > 0) {
                         $reason = $this->explainNoMatch($mapped);
                         $explainBudget--;
                     } else {
@@ -306,9 +290,6 @@ class BusyIntegrationService
                     continue;
                 }
 
-                /** @var Order $order */
-                $order = $match['order'];
-                $companyId = (int)$match['company_id'];
                 $result = $this->upsertDispatchFromInvoice($order, $mapped, $processedByUserId);
                 $this->upsertDailyInvoiceRecord(
                     $mapped,
@@ -328,14 +309,6 @@ class BusyIntegrationService
                     'mapping_status' => 'mapped',
                 ], $result);
             } catch (\Throwable $e) {
-                if (($mapped['invoice_no'] ?? '') === '') {
-                    $mapped['invoice_no'] = $invoiceNo;
-                }
-                $relinked = $this->relinkDailyInvoiceIfDispatchExists($mapped, $processedByUserId);
-                if ($relinked !== null) {
-                    $details[] = $relinked;
-                    continue;
-                }
                 // Never flip a stored ledger row to error / never delete — leave as-is.
                 $this->busyDailyInvoiceRepository->ensureStillUnmapped($rowId, $e->getMessage());
                 $details[] = [
@@ -407,6 +380,191 @@ class BusyIntegrationService
     }
 
     /**
+     * Open orders the operator can attach to one unmapped Busy invoice.
+     *
+     * @return array{invoice: array<string, mixed>, orders: list<array<string, mixed>>}
+     */
+    public function listManualMapOrders(int $invoiceId, ?string $search = null, ?int $activeCompanyId = null): array
+    {
+        $invoice = $this->requireOpenInvoice($invoiceId, $activeCompanyId);
+        $mapped = $this->mapDailyRowForRemap($invoice);
+        $companyId = $mapped['company_id'] > 0 ? $mapped['company_id'] : (int)($activeCompanyId ?? 0);
+        if ($companyId <= 0) {
+            throw new \RuntimeException(self::REVIEW . 'Select a company for this invoice.');
+        }
+
+        $needle = strtolower(trim((string)$search));
+        $quantity = (int)$mapped['quantity'];
+        $orders = [];
+        foreach ($this->getOpenOrdersForCompany($companyId) as $order) {
+            $remaining = max(0, (int)$order->orderQtyTrucks - (int)$order->totalDispatched);
+            $haystack = strtolower($order->orderNo . ' ' . $order->partyName . ' ' . $order->productName . ' ' . $order->billingPartyName);
+            if ($needle !== '' && !str_contains($haystack, $needle)) {
+                continue;
+            }
+            $partyMatch = $this->invoicePartyMatchesOrder($order, $mapped['party_name']);
+            $productMatch = $this->invoiceProductMatchesOrder($order, $mapped['product_name']);
+            $creditHold = !$order->creditAllowsDispatch();
+            $orders[] = [
+                'id' => (int)$order->id,
+                'order_no' => $order->orderNo,
+                'party_name' => $order->partyName,
+                'billing_party_name' => $order->billingPartyName,
+                'product_name' => $order->productName,
+                'remaining_trucks' => $remaining,
+                'status' => $order->status,
+                'credit_gate_status' => $order->creditGateStatus,
+                'party_match' => $partyMatch,
+                'product_match' => $productMatch,
+                'can_map' => $remaining >= $quantity && !$creditHold,
+                'block_reason' => $creditHold
+                    ? 'Waiting for Director approval. Dispatch cannot start yet.'
+                    : ($remaining < $quantity ? 'Not enough trucks left on this order.' : null),
+            ];
+        }
+
+        usort($orders, static function (array $left, array $right): int {
+            $leftScore = ((int)$left['party_match'] * 2) + (int)$left['product_match'];
+            $rightScore = ((int)$right['party_match'] * 2) + (int)$right['product_match'];
+            return $rightScore <=> $leftScore ?: strcmp($left['order_no'], $right['order_no']);
+        });
+
+        return [
+            'invoice' => [
+                'id' => (int)$invoice['id'],
+                'invoice_no' => $mapped['invoice_no'],
+                'invoice_date' => $mapped['invoice_date'],
+                'party_name' => $mapped['party_name'],
+                'product_name' => $mapped['product_name'],
+                'quantity_trucks' => $quantity,
+                'company_id' => $companyId,
+            ],
+            'orders' => array_slice($orders, 0, 50),
+        ];
+    }
+
+    /**
+     * Attach one unmapped Busy invoice to the order the operator chose.
+     *
+     * @return array<string, mixed>
+     */
+    public function mapInvoiceToOrder(int $invoiceId, int $orderId, ?int $processedByUserId = null, bool $confirmMismatch = false, ?int $activeCompanyId = null): array
+    {
+        $invoice = $this->requireOpenInvoice($invoiceId, $activeCompanyId);
+        $mapped = $this->mapDailyRowForRemap($invoice);
+        $mapped['remarks'] = 'Manually mapped from Busy invoice #' . $mapped['invoice_no'];
+        if ($mapped['company_id'] <= 0) {
+            $mapped['company_id'] = (int)($activeCompanyId ?? 0);
+        }
+        if ($mapped['company_id'] <= 0) {
+            throw new \RuntimeException(self::REVIEW . 'Select a company for this invoice.');
+        }
+        $storedRate = $invoice['product_rate'] ?? null;
+        if ($storedRate === null || $storedRate === '' || (float)$storedRate <= 0) {
+            throw new \InvalidArgumentException('This invoice has no rate, so it cannot be mapped.');
+        }
+        $mapped['product_rate'] = (float)$storedRate;
+
+        $order = $this->orderRepository->findById($orderId);
+        if (!$order) {
+            throw new \InvalidArgumentException('Choose an order to map this invoice.');
+        }
+        if ((int)$order->companyId !== (int)$mapped['company_id']) {
+            throw new \DomainException(self::OTHER_COMPANY);
+        }
+        if (!$order->creditAllowsDispatch()) {
+            throw new \InvalidArgumentException(
+                'Order ' . $order->orderNo . ' is waiting for Director approval. Dispatch cannot start yet.'
+            );
+        }
+
+        $partyMatch = $this->invoicePartyMatchesOrder($order, $mapped['party_name']);
+        $productMatch = $this->invoiceProductMatchesOrder($order, $mapped['product_name']);
+        if ((!$partyMatch || !$productMatch) && !$confirmMismatch) {
+            throw new \InvalidArgumentException(
+                'Invoice party or product does not match this order. Confirm the mismatch to map it.'
+            );
+        }
+
+        $this->database->beginTransaction();
+        try {
+            $existing = $this->dispatchRepository->findByBusyInvoiceNo($mapped['invoice_no']);
+            if ($existing) {
+                if (DispatchSchema::hasDispatchStatusColumn()
+                    && strtolower((string)($existing->status ?? 'active')) !== 'active') {
+                    throw new \DomainException(self::INACTIVE);
+                }
+                if ((int)$existing->orderId !== (int)$order->id) {
+                    throw new \RuntimeException(
+                        'Invoice ' . $mapped['invoice_no'] . ' is already linked to order ' . $existing->orderNo
+                    );
+                }
+            }
+
+            $result = $this->upsertDispatchFromInvoice($order, $mapped, $processedByUserId, false);
+            $this->upsertDailyInvoiceRecord(
+                $mapped,
+                (int)$mapped['company_id'],
+                'mapped',
+                null,
+                (int)$result['order_id'],
+                (int)$result['dispatch_id'],
+                $processedByUserId
+            );
+            unset($this->openOrdersByCompanyCache[(int)$mapped['company_id']]);
+            $this->database->commit();
+        } catch (\Throwable $e) {
+            $this->database->rollback();
+            throw $e;
+        }
+
+        return array_merge($result, [
+            'mapping_status' => 'mapped',
+            'status' => 'mapped',
+            'manual' => true,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function requireOpenInvoice(int $invoiceId, ?int $activeCompanyId): array
+    {
+        if (!$this->busyDailyInvoicesTableExists()) {
+            throw new \RuntimeException(
+                'Daily invoices table is missing. Run: php scripts/migrate.php'
+            );
+        }
+        $invoice = $this->busyDailyInvoiceRepository->findById($invoiceId);
+        if (!$invoice) {
+            throw new \InvalidArgumentException('Invoice not found.');
+        }
+        $invoiceCompany = (int)($invoice['company_id'] ?? 0);
+        if ($activeCompanyId !== null && $activeCompanyId > 0 && $invoiceCompany > 0 && $invoiceCompany !== $activeCompanyId) {
+            throw new \DomainException('This invoice belongs to another company.');
+        }
+        $status = (string)($invoice['mapping_status'] ?? 'unmapped');
+        $orderId = (int)($invoice['order_id'] ?? 0);
+        if ($status === 'mapped' && $orderId > 0) {
+            throw new \InvalidArgumentException('This invoice is already mapped to an order.');
+        }
+        return $invoice;
+    }
+
+    private function invoiceProductMatchesOrder(Order $order, string $invoiceProduct): bool
+    {
+        $invoiceProduct = trim($invoiceProduct);
+        if ($invoiceProduct === '') {
+            return false;
+        }
+        $product = $this->findProductByName($invoiceProduct);
+        if ($product && (int)$order->productId === (int)$product->id) {
+            return true;
+        }
+        return $this->productNamesLooselyMatch($invoiceProduct, (string)$order->productName);
+    }
+
+    /**
      * For allowlisted parties (see config/busy_auto_order_parties.php): when Busy invoices
      * remain unmapped, reuse a same-day order if one already exists (expand qty if needed),
      * otherwise create one pending order and map them. Never creates a second order for the
@@ -433,8 +591,23 @@ class BusyIntegrationService
                 continue;
             }
 
+            if (str_starts_with((string)($row['error_message'] ?? ''), self::REVIEW)) {
+                $skipped++;
+                continue;
+            }
             $mapped = $this->mapDailyRowForRemap($row);
-            $relinked = $this->relinkDailyInvoiceIfDispatchExists($mapped, $processedByUserId);
+            try {
+                $relinked = $this->relinkDailyInvoiceIfDispatchExists($mapped, $processedByUserId);
+                if (!$relinked && $this->findMatchingOrder($mapped, $mapped['company_id'])) {
+                    // Leave existing eligible orders to Remap instead of creating duplicates.
+                    $skipped++;
+                    continue;
+                }
+            } catch (\DomainException $conflict) {
+                $this->busyDailyInvoiceRepository->ensureStillUnmapped((int)$row['id'], $conflict->getMessage());
+                $skipped++;
+                continue;
+            }
             if ($relinked !== null) {
                 $mappedCount++;
                 $details[] = $relinked;
@@ -464,23 +637,7 @@ class BusyIntegrationService
                 continue;
             }
 
-            $uploadHint = !empty($row['company_id'])
-                ? (int)$row['company_id']
-                : (CompanyContext::getActiveCompanyId() ?: null);
-            // Allowlist company is authoritative for these parties (avoids wrong upload company
-            // and avoids repeating a prior mis-filed auto-order in history).
-            $companyId = $this->resolveAllowlistCompanyId($mapped['party_name']);
-            if ($companyId <= 0) {
-                $companyId = $this->resolveCompanyIdForParty(
-                    (int)$party->id,
-                    $uploadHint && $uploadHint > 0 ? $uploadHint : null,
-                    null
-                );
-            }
-            if ($companyId <= 0) {
-                $skipped++;
-                continue;
-            }
+            $companyId = $mapped['company_id'];
 
             $key = $companyId . '|' . (int)$party->id . '|' . (int)$product->id . '|' . substr((string)$mapped['invoice_date'], 0, 10);
             if (!isset($groups[$key])) {
@@ -573,12 +730,6 @@ class BusyIntegrationService
                             'invoice_no' => $invoiceNo,
                         ], $result);
                     } catch (\Throwable $e) {
-                        $relinked = $this->relinkDailyInvoiceIfDispatchExists($mappedInvoice, $userId);
-                        if ($relinked !== null) {
-                            $mappedCount++;
-                            $details[] = $relinked;
-                            continue;
-                        }
                         $details[] = [
                             'status' => 'unmapped',
                             'mapping_status' => 'unmapped',
@@ -609,23 +760,30 @@ class BusyIntegrationService
         ];
     }
 
-    private function findActiveDispatchForInvoice(string $invoiceNo): ?Dispatch
+    /** @return array{order:Order, dispatch:\App\Models\Dispatch}|null */
+    private function existingInvoiceLink(array $mapped): ?array
     {
-        $invoiceNo = trim($invoiceNo);
-        if ($invoiceNo === '') {
-            return null;
+        if ($mapped['company_id'] <= 0) {
+            throw new \DomainException(self::REVIEW . 'Confirm the invoice company before matching.');
         }
 
-        $existing = $this->dispatchRepository->findByBusyInvoiceNo($invoiceNo);
+        $existing = $this->dispatchRepository->findByBusyInvoiceNo($mapped['invoice_no']);
         if (!$existing) {
             return null;
         }
         if (DispatchSchema::hasDispatchStatusColumn()
             && strtolower((string)($existing->status ?? 'active')) !== 'active') {
-            return null;
+            throw new \DomainException(self::INACTIVE);
         }
 
-        return $existing;
+        $order = $this->orderRepository->findById((int)$existing->orderId);
+        if (!$order || (int)$order->companyId !== $mapped['company_id']) {
+            throw new \DomainException(self::OTHER_COMPANY);
+        }
+        if (!$this->invoicePartyMatchesOrder($order, $mapped['party_name'])) {
+            throw new \DomainException(self::REVIEW . 'Invoice party differs from the linked dispatch.');
+        }
+        return ['order' => $order, 'dispatch' => $existing];
     }
 
     /**
@@ -642,15 +800,12 @@ class BusyIntegrationService
             return null;
         }
 
-        $existing = $this->findActiveDispatchForInvoice($invoiceNo);
-        if (!$existing) {
+        $link = $this->existingInvoiceLink($mapped);
+        if (!$link) {
             return null;
         }
-
-        $order = $this->orderRepository->findById((int)$existing->orderId);
-        if (!$order) {
-            return null;
-        }
+        $order = $link['order'];
+        $existing = $link['dispatch'];
 
         $this->upsertDailyInvoiceRecord(
             $mapped,
@@ -940,60 +1095,6 @@ class BusyIntegrationService
     }
 
     /**
-     * Read-only order search for remap. Does not write dispatches or daily rows.
-     * Iterates companies once; does not nest multi-company search inside each try.
-     *
-     * @param array<string, mixed> $row
-     * @return array{order: Order, company_id: int}|null
-     */
-    private function findOrderForDailyInvoiceRow(array $row, ?int $activeCompanyId): ?array
-    {
-        $mapped = $this->mapDailyRowForRemap($row);
-        $rowCompanyId = !empty($row['company_id']) ? (int)$row['company_id'] : null;
-
-        $companyIdsToTry = [];
-        if ($rowCompanyId) {
-            $companyIdsToTry[] = $rowCompanyId;
-        }
-        if ($activeCompanyId && $activeCompanyId !== $rowCompanyId) {
-            $companyIdsToTry[] = $activeCompanyId;
-        }
-        // Prefer row/active company first; only then scan others.
-        foreach ($this->getCompanyIdsCached() as $cid) {
-            if (!in_array($cid, $companyIdsToTry, true)) {
-                $companyIdsToTry[] = $cid;
-            }
-        }
-
-        foreach ($companyIdsToTry as $companyId) {
-            try {
-                // Single-company match only (avoids O(companies²) during remap)
-                $order = $this->findMatchingOrderForCompany($mapped, $companyId);
-            } catch (\Throwable $ignored) {
-                continue;
-            }
-            if ($order) {
-                return ['order' => $order, 'company_id' => (int)$order->companyId];
-            }
-        }
-
-        return null;
-    }
-
-    /** @return list<int> */
-    private function getCompanyIdsCached(): array
-    {
-        static $ids = null;
-        if ($ids === null) {
-            $ids = [];
-            foreach ($this->companyRepository->findAll() as $company) {
-                $ids[] = (int)$company->id;
-            }
-        }
-        return $ids;
-    }
-
-    /**
      * Build processable invoice fields from a stored daily row without strict import validation.
      *
      * @param array<string, mixed> $row
@@ -1007,6 +1108,7 @@ class BusyIntegrationService
 
         return [
             'invoice_no' => trim((string)$row['invoice_no']),
+            'company_id' => (int)($row['company_id'] ?? 0),
             'invoice_date' => (string)$row['invoice_date'],
             'party_name' => trim((string)$row['party_name']),
             'product_name' => trim((string)($row['product_name'] ?? '')),
@@ -1031,15 +1133,29 @@ class BusyIntegrationService
 
     public function syncInvoicesManually(array $filters): array
     {
-        return $this->processInvoicesBatch(
-            $this->getSampleInvoiceData($filters),
-            null,
-            CompanyContext::getActiveCompanyId()
+        throw new \RuntimeException(
+            'Manual Busy sync is not a live invoice path. Upload the Busy CSV or PDF from Dispatch, or upload the daily dispatch file on Data feeds.'
         );
     }
 
     public function getIntegrationStatus(): array
     {
+        if (!\App\Support\TableSchema::hasTable('busy_webhook_logs')) {
+            return [
+                'status' => 'inert',
+                'inert_reason' => 'Ledger ingestion is batch-only by design. POST /api/busy/webhook returns 410 and does not write busy_webhook_logs.',
+                'last_30_days' => [
+                    'total_webhooks' => 0,
+                    'successful' => 0,
+                    'failed' => 0,
+                    'last_webhook' => null,
+                ],
+                'webhook_url' => $this->getWebhookUrl(),
+                'upload_endpoint' => '/data-feeds',
+                'authentication' => 'Webhook is inert. Use session-authenticated /data-feeds for ledger and dispatch files.',
+            ];
+        }
+
         $sql = "
             SELECT 
                 COUNT(*) as total_webhooks,
@@ -1070,6 +1186,9 @@ class BusyIntegrationService
 
     public function getRecentLogs(int $limit = 50): array
     {
+        if (!\App\Support\TableSchema::hasTable('busy_webhook_logs')) {
+            return [];
+        }
         $limit = max(1, min($limit, 500));
         $sql = "
             SELECT id, invoice_no, status, error_message, processed_at, created_at
@@ -1186,6 +1305,9 @@ class BusyIntegrationService
             if ($invoiceNo === '' || $invoiceDate === '' || $partyName === '' || !$this->isValidDate($invoiceDate)) {
                 return;
             }
+            if ($this->busyDailyInvoiceRepository->findByInvoiceNo($invoiceNo)) {
+                return; // A failed repeat upload must not erase the original invoice or links.
+            }
 
             $mapped = [
                 'invoice_no' => $invoiceNo,
@@ -1216,7 +1338,8 @@ class BusyIntegrationService
                     $defaultCompanyId
                 );
             } catch (\Throwable $ignored) {
-                $companyId = $defaultCompanyId;
+                // Ambiguous company names must not become eligible for automatic remapping.
+                $companyId = null;
             }
 
             $this->upsertDailyInvoiceRecord($mapped, $companyId, 'error', $errorMessage, null, null, $uploadedBy);
@@ -1281,76 +1404,22 @@ class BusyIntegrationService
         return $exists;
     }
 
-    /**
-     * Company for a party based on where they already have orders (delivery or billing).
-     * Then allowlist preferred company, then upload/header fallback.
-     * Never picks "first active company alphabetically".
-     */
-    private function resolveCompanyIdForParty(
-        int $partyId,
-        ?int $fallbackCompanyId = null,
-        ?string $partyNameForAllowlist = null
-    ): int {
-        if ($partyId > 0) {
-            if (OrderSchema::hasBillingPartyColumns()) {
-                $row = $this->database->fetch(
-                    "SELECT company_id,
-                            COUNT(*) AS order_count,
-                            MAX(order_date) AS last_order_date
-                     FROM orders
-                     WHERE party_id = ? OR billing_party_id = ?
-                     GROUP BY company_id
-                     ORDER BY last_order_date DESC, order_count DESC, company_id ASC
-                     LIMIT 1",
-                    [$partyId, $partyId]
-                );
-            } else {
-                $row = $this->database->fetch(
-                    "SELECT company_id,
-                            COUNT(*) AS order_count,
-                            MAX(order_date) AS last_order_date
-                     FROM orders
-                     WHERE party_id = ?
-                     GROUP BY company_id
-                     ORDER BY last_order_date DESC, order_count DESC, company_id ASC
-                     LIMIT 1",
-                    [$partyId]
-                );
-            }
-
-            if ($row && !empty($row['company_id'])) {
-                return (int)$row['company_id'];
-            }
-        }
-
-        if ($partyNameForAllowlist !== null && $partyNameForAllowlist !== '') {
-            $fromAllowlist = $this->resolveAllowlistCompanyId($partyNameForAllowlist);
-            if ($fromAllowlist > 0) {
-                return $fromAllowlist;
-            }
-        }
-
-        if ($fallbackCompanyId !== null && $fallbackCompanyId > 0) {
-            return $fallbackCompanyId;
-        }
-
-        $active = CompanyContext::getActiveCompanyId();
-        if ($active !== null && $active > 0) {
-            return $active;
-        }
-
-        return 0;
-    }
-
     private function resolveCompanyId(array $data, ?int $defaultCompanyId): int
     {
         if (!empty($data['company_name'])) {
+            $name = trim($data['company_name']);
+            $matches = [];
             foreach ($this->companyRepository->findActive() as $company) {
-                if (stripos($company->name, $data['company_name']) !== false
-                    || stripos($data['company_name'], $company->name) !== false) {
-                    return (int)$company->id;
+                foreach ([$company->name, $company->code, $company->orderPrefix] as $label) {
+                    if (strcasecmp(trim((string)$label), $name) === 0) {
+                        $matches[(int)$company->id] = true;
+                    }
                 }
             }
+            if (count($matches) !== 1) {
+                throw new \RuntimeException(self::REVIEW . 'Invoice company name is unknown or ambiguous.');
+            }
+            return (int)array_key_first($matches);
         }
 
         if ($defaultCompanyId !== null && $defaultCompanyId > 0) {
@@ -1362,12 +1431,7 @@ class BusyIntegrationService
             return $active;
         }
 
-        $companies = $this->companyRepository->findActive();
-        if (empty($companies)) {
-            throw new \RuntimeException('No active company configured');
-        }
-
-        return (int)$companies[0]->id;
+        throw new \RuntimeException(self::REVIEW . 'Select a company for this invoice.');
     }
 
     /**
@@ -1380,13 +1444,30 @@ class BusyIntegrationService
      */
     private function findMatchingOrder(array $data, int $companyId): ?Order
     {
+        if (!empty($data['order_no'])) {
+            $explicit = $this->orderRepository->findByOrderNo($data['order_no']);
+            if ($explicit && (int)$explicit->companyId !== $companyId) {
+                throw new \DomainException(self::OTHER_COMPANY);
+            }
+            if ($explicit) {
+                if (!$this->invoicePartyMatchesOrder($explicit, $data['party_name'])) {
+                    throw new \DomainException(self::REVIEW . 'Invoice party differs from the specified order.');
+                }
+                $this->assertOrderCanReceiveInvoice($explicit);
+                return $explicit;
+            }
+        }
         $matched = $this->findMatchingOrderForCompany($data, $companyId);
         if ($matched) {
+            $this->assertOrderCanReceiveInvoice($matched);
             return $matched;
         }
 
-        // Retry other companies — bill-to orders are often under a specific company
-        // while the upload uses the header company switcher.
+        $configured = $this->resolveAllowlistCompanyId($data['party_name']);
+        if ($configured > 0 && $configured !== $companyId) {
+            throw new \DomainException(self::REVIEW . 'Auto-order company differs from the invoice company.');
+        }
+        // A match elsewhere is a review signal, never permission to dispatch there.
         foreach ($this->companyRepository->findAll() as $company) {
             $cid = (int)$company->id;
             if ($cid === $companyId) {
@@ -1394,11 +1475,20 @@ class BusyIntegrationService
             }
             $matched = $this->findMatchingOrderForCompany($data, $cid);
             if ($matched) {
-                return $matched;
+                throw new \DomainException(self::OTHER_COMPANY);
             }
         }
 
         return null;
+    }
+
+    private function assertOrderCanReceiveInvoice(Order $order): void
+    {
+        if (!$order->creditAllowsDispatch()) {
+            throw new \DomainException(
+                'Matching order ' . $order->orderNo . ' is waiting for Director approval. Dispatch cannot start yet.'
+            );
+        }
     }
 
     private function findMatchingOrderForCompany(array $data, int $companyId): ?Order
@@ -1407,19 +1497,6 @@ class BusyIntegrationService
         $invoiceProduct = trim((string)($data['product_name'] ?? ''));
         $invoicePartyName = trim((string)($data['party_name'] ?? ''));
         $quantity = (int)$data['quantity'];
-
-        if (!empty($data['order_no'])) {
-            $order = $this->orderRepository->findByOrderNo($data['order_no']);
-            if ($order && (int)$order->companyId === $companyId) {
-                if (!$this->invoicePartyMatchesOrder($order, $invoicePartyName)) {
-                    throw new \RuntimeException(
-                        'Invoice billed-to party "' . $invoicePartyName . '" does not match order ' .
-                        $order->orderNo . ' (expected "' . $this->expectedInvoicePartyName($order) . '")'
-                    );
-                }
-                return $order;
-            }
-        }
 
         if ($invoiceProduct === '' || $invoicePartyName === '') {
             return null;
@@ -1660,31 +1737,27 @@ class BusyIntegrationService
         $capacityMiss = 0;
         $sampleOrders = [];
 
-        foreach ($this->companyRepository->findAll() as $company) {
-            foreach ($this->getOpenOrdersForCompany((int)$company->id) as $order) {
-                $remaining = max(0, (int)$order->orderQtyTrucks - (int)$order->totalDispatched);
-                if (!$this->invoicePartyMatchesOrder($order, $party)) {
-                    // Tip: Acecon open orders while Busy shows Icon
-                    if (count($sampleOrders) < 3
-                        && $this->productNamesLooselyMatch($product, (string)$order->productName)
-                        && $remaining >= $qty) {
-                        $billing = $order->billingPartyName !== '' ? $order->billingPartyName : '(none)';
-                        $sampleOrders[] = $order->orderNo . ' delivery=' . $order->partyName
-                            . ' billing=' . $billing . ' product=' . $order->productName;
-                    }
-                    continue;
+        foreach ($this->getOpenOrdersForCompany($mapped['company_id']) as $order) {
+            $remaining = max(0, (int)$order->orderQtyTrucks - (int)$order->totalDispatched);
+            if (!$this->invoicePartyMatchesOrder($order, $party)) {
+                if (count($sampleOrders) < 3
+                    && $this->productNamesLooselyMatch($product, (string)$order->productName)
+                    && $remaining >= $qty) {
+                    $billing = $order->billingPartyName !== '' ? $order->billingPartyName : '(none)';
+                    $sampleOrders[] = $order->orderNo . ' delivery=' . $order->partyName
+                        . ' billing=' . $billing . ' product=' . $order->productName;
                 }
-                $partyHits++;
-                if ($remaining < $qty) {
-                    $capacityMiss++;
-                    continue;
-                }
-                if (!$this->productNamesLooselyMatch($product, (string)$order->productName)) {
-                    $resolved = $this->findProductByName($product);
-                    if (!$resolved || (int)$order->productId !== (int)$resolved->id) {
-                        $productMiss++;
-                        continue;
-                    }
+                continue;
+            }
+            $partyHits++;
+            if ($remaining < $qty) {
+                $capacityMiss++;
+                continue;
+            }
+            if (!$this->productNamesLooselyMatch($product, (string)$order->productName)) {
+                $resolved = $this->findProductByName($product);
+                if (!$resolved || (int)$order->productId !== (int)$resolved->id) {
+                    $productMiss++;
                 }
             }
         }
@@ -1853,9 +1926,12 @@ class BusyIntegrationService
     /**
      * @return array{action: string, order_id: int, order_no: string, dispatch_id: int, invoice_no: string, party_name: string, dispatch_qty: int}
      */
-    private function upsertDispatchFromInvoice(Order $order, array $data, ?int $processedByUserId): array
+    private function upsertDispatchFromInvoice(Order $order, array $data, ?int $processedByUserId, bool $requirePartyMatch = true): array
     {
-        if (!$this->invoicePartyMatchesOrder($order, $data['party_name'])) {
+        if ((int)$order->companyId !== $data['company_id']) {
+            throw new \DomainException(self::OTHER_COMPANY);
+        }
+        if ($requirePartyMatch && !$this->invoicePartyMatchesOrder($order, $data['party_name'])) {
             throw new \RuntimeException(
                 'Invoice billed-to party "' . $data['party_name'] . '" does not match order ' .
                 $order->orderNo . ' (expected "' . $this->expectedInvoicePartyName($order) . '")'
@@ -1866,6 +1942,9 @@ class BusyIntegrationService
         $userId = $processedByUserId ?? 1;
 
         if ($existing) {
+            if (strtolower((string)($existing->status ?? 'active')) !== 'active') {
+                throw new \DomainException(self::INACTIVE);
+            }
             if ((int)$existing->orderId !== (int)$order->id) {
                 throw new \RuntimeException(
                     "Invoice {$data['invoice_no']} is already linked to order {$existing->orderNo}"

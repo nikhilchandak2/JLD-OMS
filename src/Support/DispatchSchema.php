@@ -136,6 +136,13 @@ class DispatchSchema
         return "{$col} = 'active'";
     }
 
+    /** Shared order-level totals for dashboards, pending analytics and party reports. */
+    public static function activeTrucksByOrderSql(): string
+    {
+        return 'SELECT order_id, SUM(dispatch_qty_trucks) AS total_dispatched
+                FROM dispatches WHERE ' . self::activeDispatchWhere() . ' GROUP BY order_id';
+    }
+
     public static function forget(): void
     {
         self::$hasStatus = null;

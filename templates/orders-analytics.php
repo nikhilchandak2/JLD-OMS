@@ -1,18 +1,19 @@
-<!-- Page Header -->
+<?php include __DIR__ . '/partials/reports-nav.php'; ?>
+<?php include __DIR__ . '/partials/reports-dates.php'; ?>
 <div class="page-header">
-    <div class="d-flex justify-content-between align-items-start">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-bar-chart me-2"></i>Orders & Dispatches Analytics
+                <i class="bi bi-bar-chart me-2"></i>Orders & dispatches
             </h1>
-            <p class="page-subtitle">Comprehensive view of orders, dispatches, and performance metrics</p>
+            <p class="page-subtitle">Party and product totals for the company selected in the header.</p>
         </div>
         <div class="d-flex align-items-center gap-3">
             <div class="d-flex align-items-center">
                 <label for="dateRange" class="form-label me-2 mb-0">Period:</label>
-                <input type="date" id="startDate" class="form-control" style="width: 150px;" value="<?= date('Y-m-d', strtotime('-30 days')) ?>">
+                <input type="date" id="startDate" class="form-control" style="width: 150px;" value="<?= htmlspecialchars($omsStart30) ?>">
                 <span class="mx-2 text-muted">to</span>
-                <input type="date" id="endDate" class="form-control" style="width: 150px;" value="<?= date('Y-m-d') ?>">
+                <input type="date" id="endDate" class="form-control" style="width: 150px;" value="<?= htmlspecialchars($omsToday) ?>">
             </div>
             <button class="btn btn-primary" onclick="loadAnalytics()">
                 <i class="bi bi-arrow-clockwise me-1"></i> Refresh
@@ -34,14 +35,14 @@
     <div class="col-12">
         <div class="card">
             <div class="card-header">
-                <i class="bi bi-people me-2"></i>Client-wise Summary
+                <i class="bi bi-people me-2"></i>Party-wise summary
             </div>
             <div class="card-body">
                 <div class="table-responsive">
                     <table class="table table-striped" id="companyTotalsTable">
                         <thead>
                             <tr>
-                                <th>Client</th>
+                                <th>Party</th>
                                 <th>Orders</th>
                                 <th class="text-end">Order Count</th>
                                 <th class="text-end">Ordered Trucks</th>
@@ -158,7 +159,7 @@ function updateCompanyTotals(partyTotals) {
     const tbody = document.querySelector('#companyTotalsTable tbody');
     
     if (partyTotals.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">No client orders for the selected company and period</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">No party orders for the selected company and period</td></tr>';
         return;
     }
     

@@ -20,7 +20,8 @@ class ReportService
         $this->database = new Database();
     }
     
-    public function getPartywiseReport(array $filters): array
+    /** @return array{0: string, 1: array<int, mixed>} Unpaginated rows shared by the report, totals and exports. */
+    private function buildPartywiseQuery(array $filters): array
     {
         $sql = "
             SELECT pt.name AS party_name,
@@ -38,11 +39,7 @@ class ReportService
             JOIN parties pt ON o.party_id = pt.id
             JOIN products p ON o.product_id = p.id
             JOIN companies c ON o.company_id = c.id
-            LEFT JOIN (
-                SELECT order_id, SUM(dispatch_qty_trucks) AS total_dispatched
-                FROM dispatches
-                GROUP BY order_id
-            ) d ON o.id = d.order_id
+            LEFT JOIN (" . DispatchSchema::activeTrucksByOrderSql() . ") d ON o.id = d.order_id
             WHERE o.order_date BETWEEN ? AND ?
         ";
         
@@ -63,7 +60,13 @@ class ReportService
             $params[] = (int)$filters['company_id'];
         }
         
-        $sql .= " ORDER BY c.name, pt.name, o.order_date DESC";
+        return [$sql, $params];
+    }
+
+    public function getPartywiseReport(array $filters): array
+    {
+        [$sql, $params] = $this->buildPartywiseQuery($filters);
+        $sql .= " ORDER BY c.name, pt.name, o.order_date DESC, o.id DESC";
         
         // Add pagination if specified
         if (isset($filters['limit'])) {
@@ -79,36 +82,29 @@ class ReportService
         return $this->database->fetchAll($sql, $params);
     }
     
+    /** @return array{order_count: int, ordered_trucks: int, dispatched_trucks: int, pending_trucks: int} */
+    public function getPartywiseReportTotals(array $filters): array
+    {
+        [$sql, $params] = $this->buildPartywiseQuery($filters);
+        $totals = $this->database->fetch("
+            SELECT COUNT(*) AS order_count,
+                   COALESCE(SUM(ordered_trucks), 0) AS ordered_trucks,
+                   COALESCE(SUM(dispatched_trucks), 0) AS dispatched_trucks,
+                   COALESCE(SUM(pending_trucks), 0) AS pending_trucks
+            FROM ({$sql}) AS report_rows
+        ", $params);
+
+        return [
+            'order_count' => (int)$totals['order_count'],
+            'ordered_trucks' => (int)$totals['ordered_trucks'],
+            'dispatched_trucks' => (int)$totals['dispatched_trucks'],
+            'pending_trucks' => (int)$totals['pending_trucks'],
+        ];
+    }
+
     public function getPartywiseReportCount(array $filters): int
     {
-        $sql = "
-            SELECT COUNT(*) as count
-            FROM orders o
-            JOIN parties pt ON o.party_id = pt.id
-            JOIN products p ON o.product_id = p.id
-            JOIN companies c ON o.company_id = c.id
-            WHERE o.order_date BETWEEN ? AND ?
-        ";
-        
-        $params = [$filters['start_date'], $filters['end_date']];
-        
-        if (!empty($filters['party_id'])) {
-            $sql .= " AND pt.id = ?";
-            $params[] = $filters['party_id'];
-        }
-        
-        if (!empty($filters['product_id'])) {
-            $sql .= " AND p.id = ?";
-            $params[] = $filters['product_id'];
-        }
-
-        if (!empty($filters['company_id'])) {
-            $sql .= " AND o.company_id = ?";
-            $params[] = (int)$filters['company_id'];
-        }
-        
-        $result = $this->database->fetch($sql, $params);
-        return (int)$result['count'];
+        return $this->getPartywiseReportTotals($filters)['order_count'];
     }
     
     public function generatePdfReport(array $data, array $filters): string
@@ -232,7 +228,7 @@ class ReportService
             
             // Company subtotal row
             $html .= '<tr style="background-color: #e9ecef; height: 45px;">';
-            $html .= '<td colspan="4" style="padding: 15px 3px; text-align: center; font-weight: bold; vertical-align: middle; border: 2px solid #000; font-size: 10px; white-space: nowrap;">Company Total:</td>';
+            $html .= '<td colspan="4" style="padding: 15px 3px; text-align: center; font-weight: bold; vertical-align: middle; border: 2px solid #000; font-size: 10px; white-space: nowrap;">Company Subtotal:</td>';
             $html .= '<td style="padding: 15px 3px; text-align: center; font-weight: bold; color: #0d6efd; vertical-align: middle; border: 2px solid #000; font-size: 10px; white-space: nowrap;">' . $companyOrdered . '</td>';
             $html .= '<td style="padding: 15px 3px; text-align: center; font-weight: bold; color: #198754; vertical-align: middle; border: 2px solid #000; font-size: 10px; white-space: nowrap;">' . $companyDispatched . '</td>';
             $html .= '<td style="padding: 15px 3px; text-align: center; font-weight: bold; color: #fd7e14; vertical-align: middle; border: 2px solid #000; font-size: 10px; white-space: nowrap;">' . $companyPending . '</td>';
@@ -381,7 +377,7 @@ class ReportService
             
             // Company subtotal row
             $sheet->getRowDimension($currentRow)->setRowHeight(30);
-            $sheet->setCellValue('A' . $currentRow, 'Company Total:');
+            $sheet->setCellValue('A' . $currentRow, 'Company Subtotal:');
             $sheet->mergeCells('A' . $currentRow . ':D' . $currentRow);
             $sheet->setCellValue('E' . $currentRow, $companyOrdered);
             $sheet->setCellValue('F' . $currentRow, $companyDispatched);

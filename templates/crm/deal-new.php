@@ -1,8 +1,9 @@
 <!-- New enquiry (Stage 1 capture) — mobile-first, one-handed: five fields, nothing else -->
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header mb-3">
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-1">
-            <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+            <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
             <li class="breadcrumb-item"><a href="/crm/deals">Deals</a></li>
             <li class="breadcrumb-item active">New enquiry</li>
         </ol>

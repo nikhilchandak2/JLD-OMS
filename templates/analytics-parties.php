@@ -1,395 +1,239 @@
-<!-- Page Header -->
+<style>
+    #partyResults .party-bar { height: .5rem; background: var(--jld-light-gray); }
+    #partyResults .party-bar > div { height: 100%; background: var(--jld-primary); }
+    #partiesTable th:first-child { min-width: 10rem; overflow-wrap: anywhere; }
+    @media (max-width: 767.98px) {
+        #partiesTable thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+        #partiesTable tbody, #partiesTable tr, #partiesTable th { display: block; }
+        #partiesTable tr { padding: .75rem 1rem; border-bottom: 1px solid var(--jld-border); }
+        #partiesTable tbody th, #partiesTable tbody td { border: 0; padding: .25rem 0; }
+        #partiesTable tbody td { display: flex; justify-content: space-between; gap: .5rem; }
+        #partiesTable tbody td::before { content: attr(data-label); color: var(--bs-secondary-color); }
+    }
+</style>
+<?php include __DIR__ . '/partials/reports-nav.php'; ?>
+<?php include __DIR__ . '/partials/reports-dates.php'; ?>
 <div class="page-header">
-    <div class="d-flex justify-content-between align-items-start">
+    <div class="d-flex flex-wrap gap-3 justify-content-between align-items-start">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-people me-2"></i>Active Parties Analytics
+                <i class="bi bi-people me-2"></i>Party activity
             </h1>
-            <p class="page-subtitle">Analysis of customer and supplier activity</p>
+            <p class="page-subtitle">
+                <?php if (!empty($active_company)): ?>
+                    Includes parties that ordered from <?= htmlspecialchars($active_company['name'], ENT_QUOTES, 'UTF-8') ?> on or before the end date.
+                <?php else: ?>
+                    All companies and all parties.
+                <?php endif; ?>
+                Activity is based on orders in the selected period, not account status.
+            </p>
         </div>
-        <a href="/dashboard" class="btn btn-outline-primary">
-            <i class="bi bi-arrow-left me-1"></i> Back to Dashboard
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            <?php if (in_array($user['role'] ?? '', ['admin', 'entry'], true)): ?>
+                <a href="/admin/parties" class="btn btn-outline-primary">Manage Parties</a>
+                <a href="/orders/new" class="btn btn-outline-primary">New Order</a>
+            <?php endif; ?>
+            <a href="/orders/analytics" class="btn btn-outline-primary">Orders &amp; dispatches</a>
+        </div>
     </div>
 </div>
 
-<div id="error-container" class="error-message"></div>
-<div id="loading" class="loading">
-    <div class="spinner-border" role="status">
-        <span class="visually-hidden">Loading...</span>
-    </div>
-    <p>Loading parties analytics...</p>
-</div>
-
-<!-- Summary Cards -->
-<div class="row mb-4" id="partiesSummary">
-    <!-- Cards will be populated by JavaScript -->
-</div>
-
-<!-- Filters -->
-<div class="card mb-4">
-    <div class="card-header">
-        <i class="bi bi-funnel me-2"></i>Filters & Analysis
-    </div>
+<form class="card mb-3" id="partyFilters">
     <div class="card-body">
         <div class="row g-3">
-            <div class="col-md-3">
-                <label for="filterStartDate" class="form-label">Start Date</label>
-                <input type="date" class="form-control" id="filterStartDate" value="<?= date('Y-m-d', strtotime('-30 days')) ?>">
+            <div class="col-sm-6 col-lg-3">
+                <label for="filterStartDate" class="form-label">Order date from</label>
+                <input type="date" class="form-control" id="filterStartDate" required value="<?= htmlspecialchars($omsStart30) ?>">
             </div>
-            <div class="col-md-3">
-                <label for="filterEndDate" class="form-label">End Date</label>
-                <input type="date" class="form-control" id="filterEndDate" value="<?= date('Y-m-d') ?>">
+            <div class="col-sm-6 col-lg-3">
+                <label for="filterEndDate" class="form-label">Through (inclusive)</label>
+                <input type="date" class="form-control" id="filterEndDate" required value="<?= htmlspecialchars($omsToday) ?>">
             </div>
-            <div class="col-md-3">
-                <label for="filterActivity" class="form-label">Activity Level</label>
+            <div class="col-sm-6 col-lg-3">
+                <label for="filterActivity" class="form-label">Activity in period</label>
                 <select class="form-select" id="filterActivity">
-                    <option value="">All Parties</option>
-                    <option value="active">Active (Has Orders)</option>
-                    <option value="inactive">Inactive (No Orders)</option>
-                    <option value="high">High Activity (5+ Orders)</option>
+                    <option value="">All parties</option>
+                    <option value="active">Active (1+ orders)</option>
+                    <option value="inactive">Inactive (0 orders)</option>
+                    <option value="high">High activity (5+ orders)</option>
                 </select>
             </div>
-            <div class="col-md-3 d-flex align-items-end">
-                <button class="btn btn-primary w-100" onclick="loadAnalytics()">
+            <div class="col-sm-6 col-lg-3 d-flex align-items-end">
+                <button class="btn btn-primary w-100" type="submit">
                     <i class="bi bi-search me-1"></i> Apply Filters
                 </button>
             </div>
         </div>
     </div>
-</div>
+</form>
 
-<!-- Charts Row -->
-<div class="row mb-4">
-    <div class="col-md-6">
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-bar-chart me-2"></i>Top Parties by Orders
+<div id="error-container" class="error-message"></div>
+<div id="loading" class="loading" role="status">
+    <div class="spinner-border spinner-border-sm me-2" aria-hidden="true"></div>Loading party analytics…
+</div>
+<div id="partyResults" hidden>
+    <p id="appliedPeriod" class="small text-muted" role="status"></p>
+    <div class="row g-3 mb-3" id="partiesSummary"></div>
+    <div class="row g-3 mb-3" id="partyCharts">
+        <div class="col-lg-7">
+            <div class="card h-100">
+                <h2 class="card-header h6">Top 10 parties by orders</h2>
+                <div class="card-body" id="topPartiesChart"></div>
             </div>
-            <div class="card-body">
-                <canvas id="topPartiesChart" width="400" height="200"></canvas>
+        </div>
+        <div class="col-lg-5">
+            <div class="card h-100">
+                <h2 class="card-header h6">Parties by activity</h2>
+                <div class="card-body" id="activityChart"></div>
             </div>
         </div>
     </div>
-    <div class="col-md-6">
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-pie-chart me-2"></i>Activity Distribution
-            </div>
-            <div class="card-body">
-                <canvas id="activityChart" width="400" height="200"></canvas>
-            </div>
+    <div class="card">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h2 class="h6 mb-0">Party activity in period</h2>
+            <span id="partyRange" class="small text-muted"></span>
         </div>
-    </div>
-</div>
-
-<!-- Top Performers -->
-<div class="row mb-4">
-    <div class="col-12">
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-trophy me-2"></i>Top Performing Parties
-            </div>
-            <div class="card-body">
-                <div class="row" id="topPerformers">
-                    <!-- Top performers will be populated by JavaScript -->
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Parties Table -->
-<div class="card">
-    <div class="card-header">
-        <i class="bi bi-table me-2"></i>All Parties
-    </div>
-    <div class="card-body">
+        <p id="noParties" class="text-center text-muted p-4 mb-0" hidden>No parties match this period and activity filter.</p>
         <div class="table-responsive">
-            <table class="table table-striped" id="partiesTable">
+            <table class="table" id="partiesTable">
                 <thead>
                     <tr>
-                        <th>Party Name</th>
-                        <th>Contact Person</th>
-                        <th>Phone</th>
-                        <th>Email</th>
-                        <th class="text-end">Total Orders</th>
-                        <th class="text-end">Total Trucks</th>
-                        <th class="text-end">Pending Orders</th>
-                        <th>Last Order</th>
-                        <th>Status</th>
-                        <th>Actions</th>
+                        <th scope="col">Party</th>
+                        <th scope="col" class="text-end">Orders</th>
+                        <th scope="col" class="text-end">Trucks ordered</th>
+                        <th scope="col" class="text-end">Pending / partial</th>
+                        <th scope="col">Last order in period</th>
+                        <th scope="col">Activity</th>
                     </tr>
                 </thead>
-                <tbody>
-                    <!-- Data will be populated by JavaScript -->
-                </tbody>
+                <tbody id="partyRows"></tbody>
             </table>
         </div>
-        
-        <!-- Pagination -->
-        <nav aria-label="Parties pagination" class="mt-3">
-            <ul class="pagination justify-content-center" id="pagination">
-                <!-- Pagination will be populated by JavaScript -->
-            </ul>
+        <nav aria-label="Party pages" id="pagination" hidden>
+            <div class="d-flex flex-wrap gap-2 align-items-center justify-content-center py-3">
+                <button type="button" class="btn btn-sm btn-outline-primary" id="previousPage">Previous</button>
+                <span class="small" id="pageNumber"></span>
+                <button type="button" class="btn btn-sm btn-outline-primary" id="nextPage">Next</button>
+            </div>
         </nav>
     </div>
 </div>
 
 <script>
-let currentPage = 1;
-let topPartiesChart = null;
-let activityChart = null;
+document.addEventListener('DOMContentLoaded', () => {
+    const byId = id => document.getElementById(id);
+    const pageSize = 50;
+    const number = value => Number(value).toLocaleString('en-IN');
+    let requestId = 0;
 
-async function loadAnalytics() {
-    const loading = document.getElementById('loading');
-    loading.style.display = 'block';
-    
-    try {
-        const startDate = document.getElementById('filterStartDate').value;
-        const endDate = document.getElementById('filterEndDate').value;
-        const activity = document.getElementById('filterActivity').value;
-        
-        // Build query parameters for parties
-        const params = new URLSearchParams({
-            limit: 50,
-            offset: (currentPage - 1) * 50
-        });
-        
-        // Load parties data
-        const partiesResponse = await apiCall(`/api/parties?${params.toString()}`);
-        
-        // Load analytics data
-        const analyticsResponse = await apiCall(`/api/analytics/parties?start_date=${startDate}&end_date=${endDate}&activity=${activity}`);
-        
-        // Update UI
-        updatePartiesSummary(analyticsResponse.data.summary);
-        updatePartiesTable(analyticsResponse.data.parties);
-        updateTopPerformers(analyticsResponse.data.top_performers);
-        updateCharts(analyticsResponse.data);
-        updatePagination({current_page: currentPage, total_pages: Math.ceil(analyticsResponse.data.parties.length / 50)});
-        
-    } catch (error) {
-        showError(error.message);
-    } finally {
-        loading.style.display = 'none';
+    function applyFilters() {
+        const activity = byId('filterActivity');
+        const filters = {
+            start_date: byId('filterStartDate').value,
+            end_date: byId('filterEndDate').value,
+            activity: activity.value
+        };
+        return loadPage(filters, activity.selectedOptions[0].text, 0);
     }
-}
 
-function updatePartiesSummary(summary) {
-    const container = document.getElementById('partiesSummary');
-    container.innerHTML = `
-        <div class="col-md-3">
-            <div class="card bg-info text-white">
-                <div class="card-body text-center">
-                    <h3>${summary.total_parties}</h3>
-                    <h6>Total Parties</h6>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card bg-success text-white">
-                <div class="card-body text-center">
-                    <h3>${summary.active_parties}</h3>
-                    <h6>Active Parties</h6>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card bg-warning text-white">
-                <div class="card-body text-center">
-                    <h3>${summary.inactive_parties}</h3>
-                    <h6>Inactive Parties</h6>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card bg-primary text-white">
-                <div class="card-body text-center">
-                    <h3>${summary.avg_orders_per_party}</h3>
-                    <h6>Avg Orders/Party</h6>
-                </div>
-            </div>
-        </div>
-    `;
-}
-
-function updateTopPerformers(topPerformers) {
-    const container = document.getElementById('topPerformers');
-    
-    if (topPerformers.length === 0) {
-        container.innerHTML = '<div class="col-12 text-center text-muted">No data available</div>';
-        return;
-    }
-    
-    const performers = topPerformers.slice(0, 3).map((party, index) => {
-        const medals = ['🥇', '🥈', '🥉'];
-        const colors = ['text-warning', 'text-secondary', 'text-warning'];
-        
-        return `
-            <div class="col-md-4">
-                <div class="card border-${index === 0 ? 'warning' : index === 1 ? 'secondary' : 'warning'}">
-                    <div class="card-body text-center">
-                        <div class="display-4 ${colors[index]}">${medals[index]}</div>
-                        <h5 class="card-title">${party.name}</h5>
-                        <p class="card-text">
-                            <strong>${party.total_orders}</strong> Orders<br>
-                            <strong>${party.total_trucks}</strong> Trucks<br>
-                            <small class="text-muted">Last order: ${formatDate(party.last_order_date)}</small>
-                        </p>
-                    </div>
-                </div>
-            </div>
-        `;
-    }).join('');
-    
-    container.innerHTML = performers;
-}
-
-function updatePartiesTable(parties) {
-    const tbody = document.querySelector('#partiesTable tbody');
-    
-    if (parties.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted">No parties found</td></tr>';
-        return;
-    }
-    
-    const rows = parties.map(party => {
-        const lastOrderDate = party.last_order_date ? new Date(party.last_order_date) : null;
-        const daysSinceLastOrder = lastOrderDate ? Math.floor((new Date() - lastOrderDate) / (1000 * 60 * 60 * 24)) : null;
-        
-        let statusBadge = '';
-        if (party.total_orders === 0) {
-            statusBadge = '<span class="badge bg-secondary">Inactive</span>';
-        } else if (daysSinceLastOrder <= 7) {
-            statusBadge = '<span class="badge bg-success">Very Active</span>';
-        } else if (daysSinceLastOrder <= 30) {
-            statusBadge = '<span class="badge bg-primary">Active</span>';
-        } else {
-            statusBadge = '<span class="badge bg-warning">Low Activity</span>';
-        }
-        
-        return `
-            <tr>
-                <td><strong>${party.name}</strong></td>
-                <td>${party.contact_person || '-'}</td>
-                <td>${party.phone || '-'}</td>
-                <td>${party.email || '-'}</td>
-                <td class="text-end">${party.total_orders}</td>
-                <td class="text-end">${party.total_trucks}</td>
-                <td class="text-end">${party.pending_orders}</td>
-                <td>${party.last_order_date ? formatDate(party.last_order_date) : 'Never'}</td>
-                <td>${statusBadge}</td>
-                <td>
-                    <a href="/admin/parties" class="btn btn-sm btn-outline-primary">
-                        <i class="bi bi-eye"></i> View
-                    </a>
-                    <a href="/orders/new?party_id=${party.id}" class="btn btn-sm btn-outline-success ms-1">
-                        <i class="bi bi-plus"></i> New Order
-                    </a>
-                </td>
-            </tr>
-        `;
-    }).join('');
-    
-    tbody.innerHTML = rows;
-}
-
-function updateCharts(data) {
-    // Top Parties Chart
-    if (topPartiesChart) {
-        topPartiesChart.destroy();
-    }
-    
-    const topPartiesCtx = document.getElementById('topPartiesChart').getContext('2d');
-    topPartiesChart = new Chart(topPartiesCtx, {
-        type: 'bar',
-        data: {
-            labels: data.top_parties.map(item => item.name.length > 15 ? item.name.substring(0, 15) + '...' : item.name),
-            datasets: [{
-                label: 'Orders',
-                data: data.top_parties.map(item => item.total_orders),
-                backgroundColor: '#2b235e'
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            scales: {
-                y: {
-                    beginAtZero: true
-                }
+    async function loadPage(filters, label, offset) {
+        const request = ++requestId;
+        byId('partyResults').hidden = true;
+        byId('loading').style.display = 'block';
+        showError('');
+        try {
+            if (!filters.start_date || !filters.end_date || filters.start_date > filters.end_date) {
+                throw new Error('Choose a start date on or before the end date.');
             }
+            const params = new URLSearchParams({ ...filters, offset, limit: pageSize });
+            const response = await apiCall(`/api/analytics/parties?${params}`);
+            if (request !== requestId) return;
+            if (!response.success || !response.data?.pagination) {
+                throw new Error(response.error || 'Could not load party analytics. Please try again.');
+            }
+            const { parties, summary, pagination, top_parties, activity_distribution } = response.data;
+            if (offset && !parties.length) return loadPage(filters, label, 0);
+
+            byId('appliedPeriod').textContent = `${formatDate(filters.start_date)} – ${formatDate(filters.end_date)} · ${label} · Totals across all matching pages`;
+            renderSummary(summary);
+            renderCharts(top_parties, activity_distribution, summary.total_parties);
+            renderRows(parties);
+            const { total, limit, has_more } = pagination;
+            byId('partyRange').textContent = total ? `${offset + 1}–${offset + parties.length} of ${number(total)}` : '';
+            byId('pagination').hidden = total <= limit;
+            byId('pageNumber').textContent = `Page ${offset / limit + 1} of ${Math.ceil(total / limit)}`;
+            byId('previousPage').disabled = offset === 0;
+            byId('nextPage').disabled = !has_more;
+            byId('previousPage').onclick = () => loadPage(filters, label, offset - limit);
+            byId('nextPage').onclick = () => loadPage(filters, label, offset + limit);
+            byId('partyResults').hidden = false;
+        } catch (error) {
+            if (request === requestId) showError(error.message || 'Could not load party analytics. Please try again.');
+        } finally {
+            if (request === requestId) byId('loading').style.display = 'none';
         }
+    }
+
+    function renderSummary(summary) {
+        const cards = [
+            ['Matching parties', summary.total_parties, `${number(summary.active_parties)} active · ${number(summary.inactive_parties)} inactive`],
+            ['Orders', summary.total_orders, summary.total_parties ? `${number(summary.avg_orders_per_party)} per party` : 'No matching parties'],
+            ['Trucks ordered', summary.total_trucks, 'Ordered quantity'],
+            ['Open orders', summary.pending_orders, 'Pending or partial']
+        ];
+        byId('partiesSummary').innerHTML = cards.map(([title, value, detail]) => `
+            <div class="col-6 col-lg-3">
+                <div class="card h-100"><div class="card-body">
+                    <div class="small">${title}</div>
+                    <div class="fs-3 fw-semibold text-primary">${number(value)}</div>
+                    <div class="small text-muted">${detail}</div>
+                </div></div>
+            </div>`).join('');
+    }
+
+    function bar(label, count, max) {
+        return `<div class="mb-2">
+            <div class="d-flex gap-2 justify-content-between small">
+                <span class="text-break">${escapeHtml(label)}</span><strong>${number(count)}</strong>
+            </div>
+            <div class="party-bar rounded overflow-hidden" aria-hidden="true"><div style="width:${100 * count / max}%"></div></div>
+        </div>`;
+    }
+
+    function renderCharts(top, distribution, total) {
+        byId('partyCharts').hidden = !total;
+        byId('topPartiesChart').innerHTML = top.length
+            ? top.map(p => bar(p.name, p.total_orders, top[0].total_orders)).join('')
+            : '<p class="text-muted mb-0">No orders for the matching parties in this period.</p>';
+        byId('activityChart').innerHTML = total ? [
+            bar('Active · 5+ orders', distribution.high, total),
+            bar('Active · 1–4 orders', distribution.one_to_four, total),
+            bar('Inactive · 0 orders', distribution.inactive, total)
+        ].join('') : '';
+    }
+
+    function renderRows(parties) {
+        byId('noParties').hidden = parties.length > 0;
+        byId('partiesTable').hidden = !parties.length;
+        byId('partyRows').innerHTML = parties.map(party => {
+            const orders = Number(party.total_orders);
+            const status = orders >= 5 ? 'Active (high)' : orders ? 'Active' : 'Inactive';
+            return `<tr>
+                <th scope="row">${escapeHtml(party.name)}</th>
+                <td data-label="Orders" class="text-end">${number(orders)}</td>
+                <td data-label="Trucks ordered" class="text-end">${number(party.total_trucks)}</td>
+                <td data-label="Pending / partial" class="text-end">${number(party.pending_orders)}</td>
+                <td data-label="Last order in period">${formatDate(party.last_order_date)}</td>
+                <td data-label="Activity"><span class="badge ${orders ? 'bg-success' : 'bg-secondary'}">${status}</span></td>
+            </tr>`;
+        }).join('');
+    }
+
+    byId('partyFilters').addEventListener('submit', event => {
+        event.preventDefault();
+        return applyFilters();
     });
-    
-    // Activity Chart
-    if (activityChart) {
-        activityChart.destroy();
-    }
-    
-    const activityCtx = document.getElementById('activityChart').getContext('2d');
-    activityChart = new Chart(activityCtx, {
-        type: 'doughnut',
-        data: {
-            labels: ['Very Active', 'Active', 'Low Activity', 'Inactive'],
-            datasets: [{
-                data: [
-                    data.activity_distribution.very_active,
-                    data.activity_distribution.active,
-                    data.activity_distribution.low_activity,
-                    data.activity_distribution.inactive
-                ],
-                backgroundColor: ['#198754', '#0d6efd', '#ffc107', '#6c757d']
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false
-        }
-    });
-}
-
-function updatePagination(pagination) {
-    const paginationContainer = document.getElementById('pagination');
-    
-    if (pagination.total_pages <= 1) {
-        paginationContainer.innerHTML = '';
-        return;
-    }
-    
-    let paginationHTML = '';
-    
-    // Previous button
-    if (pagination.current_page > 1) {
-        paginationHTML += `<li class="page-item"><a class="page-link" href="#" onclick="changePage(${pagination.current_page - 1})">Previous</a></li>`;
-    }
-    
-    // Page numbers
-    for (let i = 1; i <= pagination.total_pages; i++) {
-        if (i === pagination.current_page) {
-            paginationHTML += `<li class="page-item active"><span class="page-link">${i}</span></li>`;
-        } else {
-            paginationHTML += `<li class="page-item"><a class="page-link" href="#" onclick="changePage(${i})">${i}</a></li>`;
-        }
-    }
-    
-    // Next button
-    if (pagination.current_page < pagination.total_pages) {
-        paginationHTML += `<li class="page-item"><a class="page-link" href="#" onclick="changePage(${pagination.current_page + 1})">Next</a></li>`;
-    }
-    
-    paginationContainer.innerHTML = paginationHTML;
-}
-
-function changePage(page) {
-    currentPage = page;
-    loadAnalytics();
-}
-
-// Initialize page
-document.addEventListener('DOMContentLoaded', function() {
-    loadAnalytics();
+    return applyFilters();
 });
 </script>
 

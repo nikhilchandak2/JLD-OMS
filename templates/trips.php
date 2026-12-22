@@ -1,3 +1,5 @@
+<?php include __DIR__ . '/partials/fleet-nav.php'; ?>
+<?php include __DIR__ . '/partials/fleet-dates.php'; ?>
 <!-- Page Header -->
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start">
@@ -5,7 +7,7 @@
             <h1 class="page-title">
                 <i class="bi bi-arrow-left-right me-2"></i>Trips
             </h1>
-            <p class="page-subtitle">Trips start inside a pit, continue after leaving the pit, and end when entering any other geofence</p>
+            <p class="page-subtitle">A trip starts inside a pit, continues after leaving the pit, and ends when the vehicle enters any other geofence.</p>
         </div>
     </div>
 </div>
@@ -22,11 +24,11 @@
         <div class="row g-3">
             <div class="col-md-3">
                 <label class="form-label">Start Date</label>
-                <input type="date" class="form-control" id="filterStartDate" value="<?= date('Y-m-d', strtotime('-7 days')) ?>">
+                <input type="date" class="form-control" id="filterStartDate" value="<?= htmlspecialchars($omsStart7) ?>">
             </div>
             <div class="col-md-3">
                 <label class="form-label">End Date</label>
-                <input type="date" class="form-control" id="filterEndDate" value="<?= date('Y-m-d') ?>">
+                <input type="date" class="form-control" id="filterEndDate" value="<?= htmlspecialchars($omsToday) ?>">
             </div>
             <div class="col-md-3">
                 <label class="form-label">Material Type</label>
@@ -391,8 +393,11 @@ function showSuccess(msg) {
 }
 
 function getSelectedRangeForRebuild() {
-    const startDate = document.getElementById('filterStartDate').value || new Date().toISOString().slice(0, 10);
-    const endDate = document.getElementById('filterEndDate').value || new Date().toISOString().slice(0, 10);
+    const today = typeof omsToday === 'function'
+        ? omsToday()
+        : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const startDate = document.getElementById('filterStartDate').value || today;
+    const endDate = document.getElementById('filterEndDate').value || today;
     return {
         start_time: `${startDate} 00:00:00`,
         end_time: `${endDate} 23:59:59`,

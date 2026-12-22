@@ -318,7 +318,9 @@ class BusyIntegrationController
         }
 
         $row = $this->busyInvoiceUploadRepository->findById($id);
-        if (!$row) {
+        $activeCompanyId = CompanyContext::getActiveCompanyId();
+        $uploadCompanyId = isset($row['company_id']) ? (int)$row['company_id'] : 0;
+        if (!$row || ($activeCompanyId !== null && $uploadCompanyId > 0 && $uploadCompanyId !== $activeCompanyId)) {
             http_response_code(404);
             header('Content-Type: application/json');
             echo json_encode(['error' => 'Upload not found']);
@@ -412,6 +414,78 @@ class BusyIntegrationController
             ]);
         } catch (\Throwable $e) {
             http_response_code(500);
+            echo json_encode(['error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * GET /api/busy/daily-invoices/map-orders — open orders for a manual invoice map.
+     */
+    public function manualMapOrders(): void
+    {
+        header('Content-Type: application/json');
+
+        if (!$this->requireDispatchImportAccess()) {
+            return;
+        }
+
+        $invoiceId = (int)($_GET['invoice_id'] ?? 0);
+        $search = trim((string)($_GET['search'] ?? ''));
+        $companyId = (int)(CompanyContext::getActiveCompanyId() ?: 0);
+
+        try {
+            $result = $this->busyIntegrationService->listManualMapOrders(
+                $invoiceId,
+                $search !== '' ? $search : null,
+                $companyId > 0 ? $companyId : null
+            );
+            echo json_encode(['success' => true, 'data' => $result]);
+        } catch (\Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * POST /api/busy/daily-invoices/map — attach one unmapped invoice to a chosen order.
+     */
+    public function mapDailyInvoice(): void
+    {
+        header('Content-Type: application/json');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['error' => 'Method not allowed']);
+            return;
+        }
+
+        if (!$this->requireDispatchImportAccess()) {
+            return;
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($input)) {
+            $input = [];
+        }
+
+        $user = $this->authService->getCurrentUser();
+        $companyId = (int)(CompanyContext::getActiveCompanyId() ?: 0);
+
+        try {
+            $result = $this->busyIntegrationService->mapInvoiceToOrder(
+                (int)($input['invoice_id'] ?? 0),
+                (int)($input['order_id'] ?? 0),
+                $user ? (int)$user['id'] : null,
+                !empty($input['confirm_mismatch']),
+                $companyId > 0 ? $companyId : null
+            );
+            echo json_encode([
+                'success' => true,
+                'message' => 'Invoice mapped to order ' . ($result['order_no'] ?? ''),
+                'data' => $result,
+            ]);
+        } catch (\Throwable $e) {
+            http_response_code(400);
             echo json_encode(['error' => $e->getMessage()]);
         }
     }

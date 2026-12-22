@@ -1,3 +1,4 @@
+<?php include __DIR__ . '/partials/fleet-nav.php'; ?>
 <!-- Page Header -->
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start">
@@ -5,7 +6,7 @@
             <h1 class="page-title">
                 <i class="bi bi-truck me-2"></i>Vehicles
             </h1>
-            <p class="page-subtitle">Manage vehicles, GPS devices, and fuel sensors</p>
+            <p class="page-subtitle">Vehicle records, GPS devices, and fuel sensors used by tracking and trips.</p>
         </div>
         <button class="btn btn-primary" onclick="showAddVehicleModal()">
             <i class="bi bi-plus-circle me-1"></i> Add Vehicle
@@ -213,14 +214,16 @@ function renderVehicles() {
             <td>${v.gps_device_imei ? '<span class="badge bg-success">' + escapeHtml(v.gps_device_imei) + '</span>' : '<span class="text-muted">None</span>'}</td>
             <td>${v.fuel_sensor_id_string ? '<span class="badge bg-info">' + escapeHtml(v.fuel_sensor_id_string) + '</span>' : '<span class="text-muted">None</span>'}</td>
             <td><span class="badge bg-${v.status === 'active' ? 'success' : v.status === 'maintenance' ? 'warning' : 'secondary'}">${escapeHtml(v.status)}</span></td>
-            <td>${v.last_seen ? new Date(v.last_seen).toLocaleString() : '<span class="text-muted">Never</span>'}</td>
+            <td>${v.last_seen ? new Date(v.last_seen).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '<span class="text-muted">Never</span>'}</td>
             <td>
                 <button class="btn btn-sm btn-outline-primary" onclick="editVehicle(${v.id})">
                     <i class="bi bi-pencil"></i>
                 </button>
+                <?php if (($user['role'] ?? '') === 'admin'): ?>
                 <button class="btn btn-sm btn-outline-danger" onclick="deleteVehicle(${v.id})">
                     <i class="bi bi-trash"></i>
                 </button>
+                <?php endif; ?>
             </td>
         `;
         tbody.appendChild(row);

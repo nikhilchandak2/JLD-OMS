@@ -10,6 +10,7 @@ use App\Repositories\CrmDealReasonCodeRepository;
 use App\Repositories\CrmDealStageEventRepository;
 use App\Repositories\CrmTechnicalFlagRepository;
 use App\Repositories\PartyRepository;
+use App\Support\CompanyContext;
 use App\Support\TableSchema;
 
 /**
@@ -100,7 +101,9 @@ class DealService
         try {
             $dealId = $this->deals->create([
                 'party_id' => $partyId,
-                'company_id' => isset($input['company_id']) && $input['company_id'] !== '' ? (int)$input['company_id'] : null,
+                'company_id' => isset($input['company_id']) && $input['company_id'] !== ''
+                    ? (int)$input['company_id']
+                    : CompanyContext::getActiveCompanyId(),
                 'title' => $title,
                 'source' => $source,
                 'indicative_quantity_tonnes' => $quantity,
@@ -348,7 +351,7 @@ class DealService
      */
     private function creditSnapshotForDeal(array $deal, ?string $role): array
     {
-        $companyId = (int)($deal['company_id'] ?? 0);
+        $companyId = CompanyContext::companyIdOrActive((int)($deal['company_id'] ?? 0));
         if ($companyId <= 0) {
             $row = $this->database->fetch(TableSchema::firstActiveCompanyIdSql());
             $companyId = (int)($row['id'] ?? 0);

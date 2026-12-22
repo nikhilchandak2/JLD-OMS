@@ -1,8 +1,8 @@
 <!-- Add new company – same form as Edit company (full page) -->
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <nav aria-label="breadcrumb" class="mb-2">
     <ol class="breadcrumb mb-0">
-        <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
-        <li class="breadcrumb-item"><a href="/crm/deals">Deals</a></li>
+        <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
         <li class="breadcrumb-item active">Add new company</li>
     </ol>
 </nav>
@@ -11,9 +11,9 @@
     <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
         <div>
             <h1 class="page-title mb-1">Add new company</h1>
-            <p class="page-subtitle mb-0">Fill in the company details below. Name, contact, GST, phone and email are required.</p>
+            <p class="page-subtitle mb-0">Company name is required. Add contact, GST, phone, and email when you have them.</p>
         </div>
-        <a href="/crm" class="btn btn-outline-secondary">Cancel</a>
+        <a href="<?= htmlspecialchars($crmHome) ?>" class="btn btn-outline-secondary">Cancel</a>
     </div>
 </div>
 
@@ -31,20 +31,20 @@
                         <input type="text" class="form-control" id="profileName" required placeholder="Name of the company">
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">Contact person <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="profileContactPerson" required placeholder="Primary contact">
+                        <label class="form-label">Contact person</label>
+                        <input type="text" class="form-control" id="profileContactPerson" placeholder="Primary contact">
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">GST No. <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control text-uppercase" id="profileGstNumber" required maxlength="15" placeholder="15-character GSTIN">
+                        <label class="form-label">GST No.</label>
+                        <input type="text" class="form-control text-uppercase" id="profileGstNumber" maxlength="15" placeholder="15-character GSTIN">
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">Phone <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="profilePhone" required placeholder="Phone">
+                        <label class="form-label">Phone</label>
+                        <input type="text" class="form-control" id="profilePhone" placeholder="Phone">
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">Email <span class="text-danger">*</span></label>
-                        <input type="email" class="form-control" id="profileEmail" required placeholder="Email">
+                        <label class="form-label">Email</label>
+                        <input type="email" class="form-control" id="profileEmail" placeholder="Email">
                     </div>
                     <div class="col-12">
                         <label class="form-label">Address</label>
@@ -133,7 +133,7 @@
                 <button type="submit" class="btn btn-primary" id="btnCreateCompany">
                     <i class="bi bi-check-lg me-1"></i>Save
                 </button>
-                <a href="/crm" class="btn btn-secondary">Cancel</a>
+                <a href="<?= htmlspecialchars($crmHome) ?>" class="btn btn-secondary">Cancel</a>
             </div>
         </form>
     </div>
@@ -147,7 +147,8 @@ document.addEventListener('DOMContentLoaded', async function() {
             apiCall('/api/crm/users/options').catch(() => ({ data: [] })),
             apiCall('/api/crm/stages').catch(() => ({ data: {} }))
         ]);
-        const userOptions = usersRes.data || [];
+        const ownerRoles = ['admin', 'crm', 'sales', 'marketing', 'entry'];
+        const userOptions = (usersRes.data || []).filter(u => !u.role || ownerRoles.includes(u.role));
         stagesConfigNew = stagesRes.data || stagesConfigNew;
         const sel = document.getElementById('profileAssignedSalesOwner');
         sel.innerHTML = '<option value="">–</option>' + userOptions.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)}</option>`).join('');
@@ -189,8 +190,8 @@ document.addEventListener('DOMContentLoaded', async function() {
         const gstNumber = document.getElementById('profileGstNumber').value.trim().toUpperCase();
         const phone = document.getElementById('profilePhone').value.trim();
         const email = document.getElementById('profileEmail').value.trim();
-        if (!name || !contactPerson || !gstNumber || !phone || !email) {
-            errEl.textContent = 'Company name, contact person, GST number, phone and email are required.';
+        if (!name) {
+            errEl.textContent = 'Company name is required.';
             errEl.classList.remove('d-none');
             return;
         }

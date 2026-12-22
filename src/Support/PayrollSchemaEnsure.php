@@ -6,8 +6,7 @@ use App\Core\Database;
 use Throwable;
 
 /**
- * Idempotent payroll tables + statutory seed so a live DB that has not run
- * migrate.php still grows the module on the next request.
+ * Idempotent payroll tables and statutory defaults, applied by migrate.php.
  */
 class PayrollSchemaEnsure
 {
@@ -35,22 +34,24 @@ class PayrollSchemaEnsure
 
     private static function createTables(\PDO $pdo): void
     {
-        $path = dirname(__DIR__, 2) . '/database/migrations/057_payroll.sql';
-        if (!is_readable($path)) {
-            return;
-        }
-        $sql = (string)file_get_contents($path);
-        $sql = preg_replace('~/\*[\s\S]*?\*/~', '', $sql) ?? $sql;
-        $sql = preg_replace('/^\s*--.*$/m', '', $sql) ?? $sql;
-        foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {
-            try {
-                $pdo->exec($statement);
-            } catch (Throwable $e) {
-                $msg = $e->getMessage();
-                $ignorable = stripos($msg, 'already exists') !== false
-                    || stripos($msg, 'Duplicate') !== false;
-                if (!$ignorable) {
-                    error_log('PayrollSchemaEnsure DDL: ' . $msg);
+        foreach (['057_payroll.sql', '060_payroll_attendance.sql'] as $file) {
+            $path = dirname(__DIR__, 2) . '/database/migrations/' . $file;
+            if (!is_readable($path)) {
+                continue;
+            }
+            $sql = (string)file_get_contents($path);
+            $sql = preg_replace('~/\*[\s\S]*?\*/~', '', $sql) ?? $sql;
+            $sql = preg_replace('/^\s*--.*$/m', '', $sql) ?? $sql;
+            foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {
+                try {
+                    $pdo->exec($statement);
+                } catch (Throwable $e) {
+                    $msg = $e->getMessage();
+                    $ignorable = stripos($msg, 'already exists') !== false
+                        || stripos($msg, 'Duplicate') !== false;
+                    if (!$ignorable) {
+                        error_log('PayrollSchemaEnsure DDL: ' . $msg);
+                    }
                 }
             }
         }

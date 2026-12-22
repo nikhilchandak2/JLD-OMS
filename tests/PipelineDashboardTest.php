@@ -207,6 +207,22 @@ class PipelineDashboardTest extends CrmPipelineTestCase
         $this->assertIndexUsed($tis, ['pipeline_time_in_stage_facts', 'f'], 'idx_pipeline_tis_current');
     }
 
+    public function testDashboardBuildsTheFirstSnapshotWhenNoneExists(): void
+    {
+        $this->captureDeal(['value' => 12000], $this->admin);
+        $data = $this->pipeline->dashboard($this->admin);
+        self::assertTrue($data['refreshed']);
+        self::assertSame(1, $this->stageCount($data, 1));
+    }
+
+    public function testEmptySuccessfulNightlyRunStillCountsAsRefreshed(): void
+    {
+        (new \App\Services\CrmNightlyJobService())->run($this->asOf);
+        $data = $this->pipeline->dashboard($this->admin);
+        self::assertTrue($data['refreshed']);
+        self::assertSame($this->asOf, $data['as_of']);
+    }
+
     public function testUnauthorizedRoleIsRefused(): void
     {
         $this->expectException(PipelineDashboardAuthorizationException::class);

@@ -1,7 +1,8 @@
 (function () {
     const page = window.PAYROLL_PAGE;
     if (!page) return;
-    let runDetailGen = 0;
+    let runStatus = null;
+    let runSaving = false;
 
     const rupee = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const labelMap = {
@@ -33,11 +34,11 @@
             if (page === 'dashboard') await loadDashboard();
             if (page === 'employees') await loadEmployees();
             if (page === 'employee-detail') await loadEmployeeDetail();
+            if (page === 'attendance') await loadAttendance();
             if (page === 'runs') await loadRuns();
             if (page === 'run-detail') await loadRunDetail();
             if (page === 'payslip') await loadPayslip();
             if (page === 'establishments') await loadEstablishment();
-            if (page === 'rules') await loadRules();
         } catch (err) {
             showError(err.message || 'Failed to load payroll');
         }
@@ -86,7 +87,7 @@
 
     window.payrollOpenEmployeeModal = function () {
         const join = document.getElementById('empJoin');
-        if (join && !join.value) join.value = new Date().toISOString().slice(0, 10);
+        if (join && !join.value) join.value = typeof omsToday === 'function' ? omsToday() : new Date().toISOString().slice(0, 10);
     };
 
     window.payrollSaveNewEmployee = async function () {
@@ -237,6 +238,83 @@
         </tr>`).join('');
     }
 
+    function attendancePeriod() {
+        const month = document.getElementById('attPeriod');
+        if (month && !month.value) {
+            month.value = (typeof omsToday === 'function' ? omsToday() : new Date().toISOString().slice(0, 10)).slice(0, 7);
+        }
+        return month ? month.value : '';
+    }
+
+    async function loadAttendance() {
+        const period = attendancePeriod();
+        const res = await apiCall('/api/payroll/attendance?period=' + encodeURIComponent(period));
+        renderAttendance(res.data || {});
+    }
+
+    function renderAttendance(sheet) {
+        const tbody = document.querySelector('#attendanceTable tbody');
+        const locked = !!sheet.locked;
+        const saveBtn = document.getElementById('btnSaveAttendance');
+        if (saveBtn) saveBtn.disabled = locked;
+        const hint = document.getElementById('attHint');
+        if (hint) {
+            hint.textContent = locked
+                ? 'This month is locked. Attendance cannot be changed.'
+                : 'Days present default to the full month. Loss-of-pay days are calendar days minus days present.';
+        }
+        if (!tbody) return;
+        const rows = sheet.employees || [];
+        const calendar = Number(sheet.calendar_days || 0);
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-muted">No employees on this company payroll for the selected month.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = rows.map((row) => `<tr data-emp="${row.employee_id}">
+            <td>${escapeHtml(row.name)}<div class="small text-muted">${escapeHtml(row.employee_code || '')}</div></td>
+            <td><input type="number" min="0" max="${calendar}" step="0.5" required class="form-control form-control-sm att-present" value="${escapeHtml(String(row.days_present ?? calendar))}" ${locked ? 'disabled' : ''}></td>
+            <td><input type="number" min="0" step="0.01" required class="form-control form-control-sm att-ot" value="${escapeHtml(String(row.overtime_hours ?? 0))}" ${locked ? 'disabled' : ''}></td>
+            <td class="att-lop">${escapeHtml(String(row.lop_days ?? 0))}</td>
+        </tr>`).join('');
+        tbody.querySelectorAll('.att-present').forEach((input) => {
+            input.addEventListener('input', () => {
+                const tr = input.closest('tr');
+                const present = Number(input.value || 0);
+                const lop = Math.max(0, Math.round((calendar - present) * 100) / 100);
+                const cell = tr ? tr.querySelector('.att-lop') : null;
+                if (cell) cell.textContent = String(lop);
+            });
+        });
+    }
+
+    window.payrollLoadAttendance = async function () {
+        try {
+            await loadAttendance();
+        } catch (err) {
+            showError(err.message);
+        }
+    };
+
+    window.payrollSaveAttendance = async function () {
+        const invalid = document.querySelector('#attendanceTable input:invalid');
+        if (invalid) return invalid.reportValidity();
+        const employees = Array.from(document.querySelectorAll('#attendanceTable tbody tr[data-emp]')).map((tr) => ({
+            employee_id: Number(tr.getAttribute('data-emp')),
+            days_present: Number(tr.querySelector('.att-present')?.value || 0),
+            overtime_hours: Number(tr.querySelector('.att-ot')?.value || 0),
+        }));
+        try {
+            const res = await apiCall('/api/payroll/attendance', {
+                method: 'PUT',
+                body: JSON.stringify({ period: attendancePeriod(), employees }),
+            });
+            renderAttendance(res.data || {});
+            showSuccess(res.message || 'Attendance saved.');
+        } catch (err) {
+            showError(err.message);
+        }
+    };
+
     async function loadRuns() {
         const res = await apiCall('/api/payroll/runs');
         const rows = res.data || [];
@@ -254,7 +332,7 @@
             <td><a href="/payroll/runs/${r.id}">Open</a></td>
         </tr>`).join('');
         const month = document.getElementById('runPeriod');
-        if (month && !month.value) month.value = new Date().toISOString().slice(0, 7);
+        if (month && !month.value) month.value = (typeof omsToday === 'function' ? omsToday() : new Date().toISOString().slice(0, 10)).slice(0, 7);
     }
 
     window.payrollCreateRun = async function () {
@@ -271,17 +349,27 @@
         }
     };
 
+    let attendanceStale = false;
+
     async function loadRunDetail() {
+        const res = await apiCall('/api/payroll/runs/' + window.PAYROLL_RUN_ID);
+        renderRun(res.data);
+    }
+
+    function updateRunControls() {
+        const readOnly = runSaving || !runStatus || runStatus === 'locked';
+        document.getElementById('runUnsaved').hidden = !attendanceStale;
+        document.getElementById('btnProcess').disabled = readOnly;
+        document.getElementById('btnLock').disabled = readOnly || attendanceStale || runStatus !== 'processed';
+    }
+
+    function renderRun(run) {
         const id = window.PAYROLL_RUN_ID;
-        const gen = ++runDetailGen;
-        const res = await apiCall('/api/payroll/runs/' + id);
-        if (gen !== runDetailGen) return;
-        const run = res.data || {};
+        runStatus = run.status;
+        attendanceStale = !!run.attendance_stale;
         setText('runTitle', 'Payroll · ' + periodLabel(run.period_year, run.period_month) + ' · ' + label(run.status));
         if (run.overtime_hint) setText('runHint', run.overtime_hint);
         const locked = run.status === 'locked';
-        document.getElementById('btnProcess')?.toggleAttribute('disabled', locked);
-        document.getElementById('btnLock')?.toggleAttribute('disabled', run.status !== 'processed');
         const totals = run.totals || {};
         const box = document.getElementById('runTotals');
         if (box) {
@@ -290,31 +378,20 @@
                 ['Gross', rupee(totals.gross_earnings)],
                 ['Net pay', rupee(totals.net_pay)],
                 ['Employer cost', rupee(totals.employer_cost)],
-            ].map(([k, v]) => `<div class="col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">${k}</div><div class="fs-5 fw-semibold">${v}</div></div></div>`).join('');
+            ].map(([k, v]) => `<div class="col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">${k}</div><div class="fs-5 fw-semibold">${v}</div></div></div></div>`).join('');
         }
         const tbody = document.querySelector('#runLinesTable tbody');
         const lines = run.lines || [];
-        if (!locked && !lines.length && !window.__payrollAutoCalc) {
-            window.__payrollAutoCalc = true;
-            try {
-                await apiCall('/api/payroll/runs/' + id + '/process', {
-                    method: 'POST',
-                    body: JSON.stringify({ lines: [] }),
-                });
-                await loadRunDetail();
-                return;
-            } catch (err) {
-                showError(err.message);
-            }
-        }
         if (tbody) {
             if (!lines.length) {
-                tbody.innerHTML = '<tr><td colspan="9" class="text-muted">No employees were calculated. Add employees with salary under this company, then click Recalculate.</td></tr>';
+                const message = locked ? 'This locked run has no employee lines.'
+                    : 'No payroll lines yet. Check employee salaries, then select Recalculate to process this run.';
+                tbody.innerHTML = `<tr><td colspan="9" class="text-muted">${message}</td></tr>`;
             } else {
                 tbody.innerHTML = lines.map((l) => `<tr data-emp="${l.employee_id}">
                     <td>${escapeHtml(l.employee_name)}<div class="small text-muted">${escapeHtml(l.employee_code || '')}</div></td>
-                    <td><input type="number" class="form-control form-control-sm ot-hours" value="${escapeHtml(String(l.overtime_hours ?? 0))}" ${locked ? 'disabled' : ''}></td>
-                    <td><input type="number" class="form-control form-control-sm lop-days" value="${escapeHtml(String(l.lop_days ?? 0))}" ${locked ? 'disabled' : ''}></td>
+                    <td>${escapeHtml(String(l.overtime_hours ?? 0))}</td>
+                    <td>${escapeHtml(String(l.lop_days ?? 0))}</td>
                     <td>${rupee(l.da)}</td>
                     <td>${rupee(l.gross_earnings)}</td>
                     <td>${rupee(l.pf_employee)}</td>
@@ -324,38 +401,38 @@
                 </tr>`).join('');
             }
         }
+        updateRunControls();
     }
 
-    function collectLineInputs() {
-        return Array.from(document.querySelectorAll('#runLinesTable tbody tr[data-emp]')).map((tr) => ({
-            employee_id: Number(tr.getAttribute('data-emp')),
-            overtime_hours: Number(tr.querySelector('.ot-hours')?.value || 0),
-            lop_days: Number(tr.querySelector('.lop-days')?.value || 0),
-        }));
+    async function saveRun(action, payload) {
+        runSaving = true;
+        showError('');
+        showSuccess('');
+        updateRunControls();
+        try {
+            const res = await apiCall(`/api/payroll/runs/${window.PAYROLL_RUN_ID}/${action}`, {
+                method: 'POST',
+                body: JSON.stringify(payload),
+            });
+            renderRun(res.data);
+            showSuccess(action === 'lock' ? 'Run locked.' : 'Payroll recalculated from salary, attendance and current rules.');
+        } catch (err) {
+            showError(err.message);
+        } finally {
+            runSaving = false;
+            updateRunControls();
+        }
     }
 
     window.payrollProcessRun = async function () {
-        try {
-            await apiCall('/api/payroll/runs/' + window.PAYROLL_RUN_ID + '/process', {
-                method: 'POST',
-                body: JSON.stringify({ lines: collectLineInputs() }),
-            });
-            showSuccess('Payroll recalculated from saved salaries and current government rules.');
-            await loadRunDetail();
-        } catch (err) {
-            showError(err.message);
-        }
+        if (runSaving || !runStatus || runStatus === 'locked') return;
+        await saveRun('process', { lines: [] });
     };
 
     window.payrollLockRun = async function () {
+        if (runSaving || runStatus !== 'processed' || attendanceStale) return;
         if (!confirm('Lock this run? Amounts will not change after that.')) return;
-        try {
-            await apiCall('/api/payroll/runs/' + window.PAYROLL_RUN_ID + '/lock', { method: 'POST', body: '{}' });
-            showSuccess('Run locked.');
-            await loadRunDetail();
-        } catch (err) {
-            showError(err.message);
-        }
+        await saveRun('lock', {});
     };
 
     async function loadPayslip() {
@@ -476,44 +553,6 @@
             }
         });
     }
-
-    async function loadRules() {
-        const res = await apiCall('/api/payroll/rules');
-        const rows = res.data || [];
-        const root = document.getElementById('rulesList');
-        if (!root) return;
-        const canEdit = !!window.PAYROLL_CAN_EDIT_RULES;
-        root.innerHTML = rows.map((r) => {
-            const payload = JSON.stringify(r.payload || {}, null, 2);
-            return `<div class="card">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between flex-wrap gap-2">
-                        <div>
-                            <div class="fw-semibold">${escapeHtml(r.label)}</div>
-                            <div class="small text-muted">${escapeHtml(r.rule_key)} · from ${formatDate(r.effective_from)}${r.effective_to ? ' to ' + formatDate(r.effective_to) : ' onwards'}</div>
-                        </div>
-                    </div>
-                    <p class="small mt-2 mb-2">${escapeHtml(r.notes || '')}</p>
-                    <textarea class="form-control font-monospace small rule-payload" data-id="${r.id}" rows="8" ${canEdit ? '' : 'readonly'}>${escapeHtml(payload)}</textarea>
-                    ${canEdit ? `<button type="button" class="btn btn-sm btn-primary mt-2" onclick="payrollSaveRule(${r.id})">Save</button>` : ''}
-                </div>
-            </div>`;
-        }).join('');
-    }
-
-    window.payrollSaveRule = async function (id) {
-        const ta = document.querySelector(`.rule-payload[data-id="${id}"]`);
-        try {
-            const payload = JSON.parse(ta.value);
-            await apiCall('/api/payroll/rules/' + id, {
-                method: 'PUT',
-                body: JSON.stringify({ payload }),
-            });
-            showSuccess('Rule updated.');
-        } catch (err) {
-            showError(err.message || 'Invalid JSON');
-        }
-    };
 
     function periodLabel(year, month) {
         const d = new Date(Date.UTC(Number(year), Number(month) - 1, 1));

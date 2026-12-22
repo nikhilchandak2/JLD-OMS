@@ -1,25 +1,23 @@
-<!-- CRM Dashboard — 7-stage deals, visits, dormancy (not the old 5-stage funnel) -->
+<?php $crmRole = $user['role'] ?? ''; ?>
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
+<style>
+.crm-toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: flex-end; }
+.crm-stage-pills { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+</style>
 <div class="page-header mb-4">
     <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
         <div>
-            <h1 class="page-title mb-1">CRM Dashboard</h1>
-            <p class="page-subtitle mb-0">New business lives on deals. Repeat orders stay off the pipeline.</p>
+            <h1 class="page-title mb-1">CRM</h1>
+            <p class="page-subtitle mb-0">Deals for new business. Plant files for marketing and technical.</p>
         </div>
-        <div class="d-flex gap-2 align-items-center flex-wrap">
-            <a href="/crm/deals/new" class="btn btn-success px-3"><i class="bi bi-plus-circle me-1"></i>New enquiry</a>
-            <a href="/crm/visits/new" class="btn btn-outline-success px-3"><i class="bi bi-geo-alt me-1"></i>Log visit</a>
-            <a href="/crm/visits/overdue" class="btn btn-outline-danger px-3"><i class="bi bi-clock-history me-1"></i>Overdue follow-ups</a>
-            <a href="/crm/dormancy" class="btn btn-outline-warning px-3"><i class="bi bi-thermometer-half me-1"></i>Dormant accounts</a>
-            <a href="/crm/forecasts" class="btn btn-outline-primary px-3"><i class="bi bi-clipboard-data me-1"></i>Forecast</a>
-            <a href="/crm/pipeline" class="btn btn-outline-primary px-3"><i class="bi bi-bar-chart me-1"></i>Pipeline</a>
-            <?php if (in_array($user['role'] ?? '', ['admin', 'crm'], true)): ?>
-            <a href="/crm/escalations" class="btn btn-outline-dark px-3"><i class="bi bi-exclamation-octagon me-1"></i>Escalation inbox</a>
+        <div class="crm-toolbar">
+            <?php if (in_array($crmRole, ['admin', 'crm', 'sales', 'entry'], true)): ?>
+            <a href="/crm/deals/new" class="btn btn-success"><i class="bi bi-plus-circle me-1"></i>New enquiry</a>
             <?php endif; ?>
-            <a href="/crm/deals" class="btn btn-primary px-3"><i class="bi bi-kanban me-1"></i>Deals</a>
-            <a href="/crm/intake" class="btn btn-outline-warning px-3"><i class="bi bi-journal-richtext me-1"></i>Technical intake</a>
-            <a href="/crm/technical-queue" class="btn btn-outline-secondary px-3"><i class="bi bi-tools me-1"></i>Technical queue</a>
-            <a href="/crm/parties/new" class="btn btn-outline-success px-3"><i class="bi bi-plus-lg me-1"></i>Add company</a>
-            <a href="/admin/parties" class="btn btn-outline-primary px-3"><i class="bi bi-person-circle me-1"></i>Parties</a>
+            <a href="/crm/parties/new" class="btn btn-outline-success"><i class="bi bi-plus-lg me-1"></i>Add company</a>
+            <?php if ($crmRole === 'marketing'): ?>
+            <a href="/crm/intake" class="btn btn-primary"><i class="bi bi-journal-richtext me-1"></i>Plant files</a>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -77,7 +75,7 @@
                                 <button type="button" class="btn btn-sm btn-outline-secondary" id="btnClearActivityFilter" title="Clear filter">
                                     <i class="bi bi-x-circle"></i>
                                 </button>
-                                <small class="text-muted" id="activityFeedStatus">Live</small>
+                                <small class="text-muted" id="activityFeedStatus">Updating</small>
                             </div>
                         </div>
                     </div>
@@ -100,7 +98,7 @@
             <div class="card-header d-flex justify-content-between align-items-center">
                 <span>My Tasks</span>
                 <div class="d-flex gap-2 align-items-center">
-                    <small class="text-muted" id="tasksFeedStatus">Live</small>
+                    <small class="text-muted" id="tasksFeedStatus">Updating</small>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="btnRefreshTasks" title="Refresh">
                         <i class="bi bi-arrow-clockwise"></i>
                     </button>
@@ -181,7 +179,8 @@ document.addEventListener('DOMContentLoaded', async function() {
     if (activityOwnerFilter && isAdmin) {
         try {
             const r = await apiCall('/api/crm/users/options');
-            const list = (r.data || []);
+            const ownerRoles = ['admin', 'crm', 'sales', 'marketing', 'entry'];
+            const list = (r.data || []).filter(u => !u.role || ownerRoles.includes(u.role));
             activityOwnerFilter.innerHTML = '<option value="">All sales owners</option>' + list.map(u => {
                 return '<option value="' + u.id + '">' + escapeHtml(u.name || 'User') + '</option>';
             }).join('');
@@ -281,7 +280,7 @@ async function loadActivityFeed(force = false) {
         const ownerFilterEl = document.getElementById('activityOwnerFilter');
         const ownerId = ownerFilterEl ? ownerFilterEl.value : '';
 
-        statusEl.textContent = (partyId || ownerId) ? 'Filtered' : 'Live';
+        statusEl.textContent = (partyId || ownerId) ? 'Filtered' : 'Updating';
         const limit = (partyId || ownerId) ? 200 : 15; // show more updates when filters are selected
 
         let url = '/api/crm/activities?limit=' + limit;
@@ -336,7 +335,8 @@ async function loadActivityFeed(force = false) {
 async function loadTaskAssignees() {
     try {
         const r = await apiCall('/api/crm/users/options');
-        const list = (r.data || []);
+        const taskRoles = ['admin', 'crm', 'sales', 'marketing', 'entry', 'technical'];
+        const list = (r.data || []).filter(u => !u.role || taskRoles.includes(u.role));
         const sel = document.getElementById('taskAssignee');
         if (!sel) return;
         sel.innerHTML = list.map(u => '<option value="' + u.id + '">' + escapeHtml(u.name || 'User') + '</option>').join('');
@@ -400,7 +400,7 @@ async function loadTasks(force = false) {
     const el = document.getElementById('tasksList');
     const statusEl = document.getElementById('tasksFeedStatus');
     try {
-        statusEl.textContent = 'Live';
+        statusEl.textContent = 'Updating';
         const url = isAdmin ? '/api/crm/tasks?all=1' : '/api/crm/tasks';
         const r = await apiCall(url);
         const list = (r.data || []);

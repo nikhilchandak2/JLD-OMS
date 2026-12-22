@@ -1,14 +1,32 @@
 <?php $party_id = (int)($party_id ?? 0); ?>
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
+<?php
+$partyRole = $user['role'] ?? '';
+$canViewBriefing = in_array($partyRole, ['admin', 'crm', 'sales', 'marketing', 'entry'], true);
+$canViewVisits = $canViewBriefing;
+$canViewSamples = in_array($partyRole, ['entry', 'admin', 'crm', 'sales', 'marketing'], true);
+$canViewReceivables = in_array($partyRole, ['entry', 'admin', 'crm', 'accounts', 'sales', 'marketing'], true);
+$canViewActivities = $canViewSamples;
+?>
 <!-- Company CRM profile – attractive layout -->
 <nav aria-label="breadcrumb" class="mb-2">
     <ol class="breadcrumb mb-0">
-        <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
-        <li class="breadcrumb-item"><a href="/crm/deals">Deals</a></li>
+        <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
         <li class="breadcrumb-item active" id="partyBreadcrumb">Company</li>
     </ol>
 </nav>
 
 <div id="error-container" class="error-message mb-3"></div>
+<div id="success-container" class="mb-3"></div>
+<?php if (in_array($user['role'] ?? '', ['admin', 'crm', 'sales'], true)): ?>
+<div class="collapse mb-3" id="seniorAttentionBox">
+    <div class="card card-body">
+        <label class="form-label" for="seniorAttentionNote">Why does this need senior attention?</label>
+        <textarea class="form-control mb-2" id="seniorAttentionNote" rows="2" maxlength="500"></textarea>
+        <button type="button" class="btn btn-warning" id="btnSeniorAttentionSave">Send to escalation inbox</button>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- Hero: company name + primary contact + actions -->
 <div class="crm-profile-hero">
@@ -19,19 +37,38 @@
             <p class="profile-meta mb-0 mt-1" id="partyEmailLine" style="display:none;"><i class="bi bi-envelope"></i> <a href="#" id="partyEmailLink" class="text-white text-decoration-none"></a></p>
         </div>
         <div class="d-flex flex-wrap gap-2">
-            <a href="/crm/parties/<?= $party_id ?>/briefing" class="btn btn-light btn-sm"><i class="bi bi-journal-text me-1"></i>Briefing</a>
-            <a href="/crm/parties/<?= $party_id ?>/intake" class="btn btn-warning btn-sm"><i class="bi bi-journal-richtext me-1"></i>Technical intake</a>
-            <button type="button" class="btn btn-light btn-sm" id="btnEditProfile"><i class="bi bi-pencil me-1"></i>Edit company</button>
-            <button type="button" class="btn btn-outline-light btn-sm" id="btnAddContact"><i class="bi bi-person-plus me-1"></i>Add contact</button>
+            <a href="/crm/parties/<?= $party_id ?>/intake" class="btn btn-warning btn-sm"><i class="bi bi-journal-richtext me-1"></i>Plant file</a>
+            <?php if (in_array($user['role'] ?? '', ['entry', 'admin', 'accounts', 'crm', 'sales', 'marketing'], true)): ?>
+            <button type="button" class="btn btn-light btn-sm" id="btnEditProfile"><i class="bi bi-pencil me-1"></i>Edit</button>
+            <?php endif; ?>
+            <?php if ($canViewVisits): ?>
             <a href="/crm/visits/new?party_id=<?= $party_id ?>" class="btn btn-outline-light btn-sm"><i class="bi bi-geo-alt me-1"></i>Log visit</a>
-            <?php if (in_array($user['role'] ?? '', ['admin', 'crm', 'sales'], true)): ?>
-            <button type="button" class="btn btn-outline-light btn-sm" id="btnSeniorAttention"><i class="bi bi-exclamation-octagon me-1"></i>Needs senior attention</button>
             <?php endif; ?>
-            <?php if (in_array($user['role'] ?? '', ['admin', 'marketing', 'crm'])): ?>
-            <a href="/visit-requests?raise_party_id=<?= $party_id ?>" class="btn btn-warning btn-sm"><i class="bi bi-geo-alt me-1"></i>Request technical visit</a>
-            <?php endif; ?>
-            <a href="/orders?party_id=<?= $party_id ?>" class="btn btn-outline-light btn-sm">Orders</a>
-            <a href="/admin/parties" class="btn btn-outline-light btn-sm">All parties</a>
+            <div class="dropdown">
+                <button class="btn btn-outline-light btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">More</button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    <?php if ($canViewBriefing): ?>
+                    <li><a class="dropdown-item" href="/crm/parties/<?= $party_id ?>/briefing"><i class="bi bi-journal-text me-2"></i>Briefing</a></li>
+                    <?php endif; ?>
+                    <li><button type="button" class="dropdown-item" id="btnAddContact"><i class="bi bi-person-plus me-2"></i>Add contact</button></li>
+                    <?php if (in_array($user['role'] ?? '', ['admin', 'crm', 'sales'], true)): ?>
+                    <li><button type="button" class="dropdown-item" id="btnSeniorAttention" data-bs-toggle="collapse" data-bs-target="#seniorAttentionBox"><i class="bi bi-exclamation-octagon me-2"></i>Needs senior attention</button></li>
+                    <?php endif; ?>
+                    <?php if (in_array($user['role'] ?? '', ['admin', 'marketing', 'crm'])): ?>
+                    <li><a class="dropdown-item" href="/visit-requests?raise_party_id=<?= $party_id ?>"><i class="bi bi-geo-alt me-2"></i>Request technical visit</a></li>
+                    <?php endif; ?>
+                    <li><hr class="dropdown-divider"></li>
+                    <?php if (in_array($user['role'] ?? '', ['admin', 'order_processing', 'entry', 'view', 'sales', 'dispatch', 'crm'], true)): ?>
+                    <li><a class="dropdown-item" href="/orders?party_id=<?= $party_id ?>">Orders</a></li>
+                    <?php endif; ?>
+                    <?php if (in_array($user['role'] ?? '', ['admin', 'order_processing', 'entry', 'sales', 'crm'], true)): ?>
+                    <li><a class="dropdown-item" href="/orders/new?party_id=<?= $party_id ?>">New order</a></li>
+                    <?php endif; ?>
+                    <?php if (in_array($user['role'] ?? '', ['entry', 'admin', 'accounts', 'crm', 'sales', 'marketing'], true)): ?>
+                    <li><a class="dropdown-item" href="/admin/parties">All parties</a></li>
+                    <?php endif; ?>
+                </ul>
+            </div>
         </div>
     </div>
 </div>
@@ -39,7 +76,7 @@
 <!-- At a glance: pills -->
 <div class="mb-4">
     <div class="crm-glance-pills" id="atAGlance">
-        <span class="crm-glance-pill"><span class="pill-label">Deals</span> <span id="glanceFunnelStage"><a href="/crm/deals?party_id=<?= $party_id ?>">Open</a></span></span>
+        <span class="crm-glance-pill"><span class="pill-label">Deals</span> <span id="glanceFunnelStage"><?php if (in_array($user['role'] ?? '', ['admin', 'crm', 'sales', 'marketing', 'entry'], true)): ?><a href="/crm/deals?party_id=<?= $party_id ?>">Open</a><?php else: ?>Open<?php endif; ?></span></span>
         <span class="crm-glance-pill"><span class="pill-label">Year with us</span> <span id="glanceYear">–</span></span>
         <span class="crm-glance-pill"><span class="pill-label">Order freq.</span> <span id="glanceOrderFreq">–</span></span>
         <span class="crm-glance-pill"><span class="pill-label">Last order</span> <span id="glanceLastOrder">–</span></span>
@@ -54,7 +91,9 @@
 <div class="mb-4">
     <div class="d-flex justify-content-between align-items-center mb-2">
         <h5 class="mb-0 text-primary">Company profile</h5>
+        <?php if (in_array($user['role'] ?? '', ['entry', 'admin', 'accounts', 'crm', 'sales', 'marketing'], true)): ?>
         <button type="button" class="btn btn-sm btn-outline-primary" id="btnEditProfile2"><i class="bi bi-pencil me-1"></i>Edit</button>
+        <?php endif; ?>
     </div>
     <div id="companyProfile">Loading…</div>
 </div>
@@ -95,6 +134,7 @@
     </div>
 </div>
 
+<?php if ($canViewVisits): ?>
 <div class="row g-4 mt-0">
     <div class="col-12">
         <div class="card crm-section-card">
@@ -106,7 +146,9 @@
         </div>
     </div>
 </div>
+<?php endif; ?>
 
+<?php if ($canViewSamples): ?>
 <div class="row g-4 mt-0">
     <div class="col-12">
         <div class="card crm-section-card">
@@ -118,7 +160,9 @@
         </div>
     </div>
 </div>
+<?php endif; ?>
 
+<?php if ($canViewReceivables): ?>
 <div class="row g-4 mt-0">
     <div class="col-12">
         <div class="card crm-section-card">
@@ -138,7 +182,9 @@
         </div>
     </div>
 </div>
+<?php endif; ?>
 
+<?php if ($canViewActivities): ?>
 <div class="card crm-section-card mt-0">
     <div class="card-header d-flex justify-content-between align-items-center">
         <span><i class="bi bi-activity"></i> Activities</span>
@@ -146,6 +192,7 @@
     </div>
     <div class="card-body" id="activitiesList">Loading…</div>
 </div>
+<?php endif; ?>
 
 <!-- Add activity modal -->
 <div class="modal fade" id="activityModal" tabindex="-1">
@@ -267,6 +314,7 @@
         <div class="modal-content">
             <div class="modal-header"><h5 class="modal-title">Add sample / trial</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
             <div class="modal-body">
+                <div class="mb-2"><label class="form-label" for="sampleDealId">Deal</label><select class="form-select" id="sampleDealId"><option value="">No deal — existing account sample</option></select></div>
                 <div class="mb-2"><label class="form-label">Sample type</label><input type="text" class="form-control" id="sampleType" placeholder="e.g. Ball Clay"></div>
                 <div class="mb-2"><label class="form-label">Quantity sent</label><input type="text" class="form-control" id="sampleQuantity"></div>
                 <div class="row g-2 mb-2">
@@ -315,7 +363,8 @@ document.addEventListener('DOMContentLoaded', async function() {
             apiCall('/api/crm/stages').catch(() => ({ data: {} }))
         ]);
         party = partyRes.data;
-        userOptions = (usersRes.data || []);
+        const ownerRoles = ['admin', 'crm', 'sales', 'marketing', 'entry'];
+        userOptions = (usersRes.data || []).filter(u => !u.role || ownerRoles.includes(u.role));
         stagesConfig = stagesRes.data || stagesConfig;
         const sel = document.getElementById('profileAssignedSalesOwner');
         sel.innerHTML = '<option value="">–</option>' + userOptions.map(u => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join('');
@@ -350,10 +399,10 @@ document.addEventListener('DOMContentLoaded', async function() {
     if (window.AccountContext) {
         AccountContext.mountParty({ partyId: partyId, users: userOptions }).catch(function (e) { showError(e.message); });
     }
-    loadSamples();
-    loadReceivables();
-    loadActivities();
-    loadVisits();
+    <?php if ($canViewSamples): ?>loadSamples();<?php endif; ?>
+    <?php if ($canViewReceivables): ?>loadReceivables();<?php endif; ?>
+    <?php if ($canViewActivities): ?>loadActivities();<?php endif; ?>
+    <?php if ($canViewVisits): ?>loadVisits();<?php endif; ?>
     document.getElementById('profileMonthlyConsumptionTon').addEventListener('input', updateFunnelValueDisplay);
     document.getElementById('profileAvgPricePerTon').addEventListener('input', updateFunnelValueDisplay);
     fillVisitSampleProductDropdowns();
@@ -389,7 +438,7 @@ function updateFunnelValueDisplay() {
 function renderAtAGlance() {
     if (!party) return;
     const glance = document.getElementById('glanceFunnelStage');
-    if (glance) {
+    if (glance && <?= json_encode(in_array($user['role'] ?? '', ['admin', 'crm', 'sales', 'marketing', 'entry'], true)) ?>) {
         glance.innerHTML = '<a href="/crm/deals?party_id=' + partyId + '">Open</a>';
     }
     const y = party.year_of_association;
@@ -525,8 +574,10 @@ function openProfileModal() {
     document.getElementById('profileGeneralNotes').value = party.general_notes || '';
     new bootstrap.Modal(document.getElementById('profileModal')).show();
 }
-document.getElementById('btnEditProfile').addEventListener('click', openProfileModal);
-document.getElementById('btnEditProfile2').addEventListener('click', openProfileModal);
+const editProfileBtn = document.getElementById('btnEditProfile');
+if (editProfileBtn) editProfileBtn.addEventListener('click', openProfileModal);
+const editProfileBtn2 = document.getElementById('btnEditProfile2');
+if (editProfileBtn2) editProfileBtn2.addEventListener('click', openProfileModal);
 
 document.getElementById('btnSaveProfile').addEventListener('click', async function() {
     try {
@@ -592,7 +643,18 @@ async function loadSamples() {
     }
 }
 
-document.getElementById('btnAddSample').addEventListener('click', function() {
+const addSampleBtn = document.getElementById('btnAddSample');
+if (addSampleBtn) addSampleBtn.addEventListener('click', async function() {
+    const dealSelect = document.getElementById('sampleDealId');
+    dealSelect.innerHTML = '<option value="">No deal — existing account sample</option>';
+    try {
+        const dealsRes = await apiCall('/api/crm/deals?party_id=' + partyId + '&status=active');
+        const deals = dealsRes.data || [];
+        dealSelect.innerHTML += deals.map(function (d) {
+            return '<option value="' + d.id + '">' + escapeHtml(d.title || ('Deal #' + d.id)) + '</option>';
+        }).join('');
+        if (deals.length === 1) dealSelect.value = String(deals[0].id);
+    } catch (e) { /* Party sample can still be saved without a deal. */ }
     document.getElementById('sampleType').value = '';
     document.getElementById('sampleQuantity').value = '';
     document.getElementById('sampleRequestDate').value = '';
@@ -603,10 +665,12 @@ document.getElementById('btnAddSample').addEventListener('click', function() {
     document.getElementById('sampleTechnicalFeedback').value = '';
     new bootstrap.Modal(document.getElementById('sampleModal')).show();
 });
-document.getElementById('btnSaveSample').addEventListener('click', async function() {
+const saveSampleBtn = document.getElementById('btnSaveSample');
+if (saveSampleBtn) saveSampleBtn.addEventListener('click', async function() {
     try {
         await apiCall('/api/crm/samples', { method: 'POST', body: JSON.stringify({
             party_id: partyId,
+            deal_id: document.getElementById('sampleDealId').value || null,
             sample_type: document.getElementById('sampleType').value.trim(),
             quantity_sent: document.getElementById('sampleQuantity').value.trim(),
             request_date: document.getElementById('sampleRequestDate').value || null,
@@ -633,8 +697,11 @@ async function loadReceivables() {
         const alertEl = document.getElementById('receivableAlert');
         if (limit != null && out > limit) alertEl.textContent = 'Over credit limit';
         else alertEl.textContent = '';
+        const addBtn = document.getElementById('btnAddReceivable');
+        if (addBtn) addBtn.hidden = !!data.ledger_live;
         const el = document.getElementById('receivablesEntries');
-        if (entries.length === 0) el.innerHTML = '<p class="text-muted mb-0">No entries. Add invoice or payment.</p>';
+        if (data.ledger_live && entries.length === 0) el.innerHTML = '<p class="text-muted mb-0">Balances come from the uploaded ledger.</p>';
+        else if (entries.length === 0) el.innerHTML = '<p class="text-muted mb-0">No entries. Add invoice or payment.</p>';
         else el.innerHTML = '<table class="table table-sm mb-0"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Reference</th></tr></thead><tbody>' +
             entries.map(e => `<tr><td>${e.entry_date}</td><td>${e.entry_type}</td><td>₹${Number(e.amount).toLocaleString()}</td><td>${escapeHtml(e.reference || '')}</td></tr>`).join('') + '</tbody></table>';
     } catch (e) {
@@ -643,14 +710,16 @@ async function loadReceivables() {
     }
 }
 
-document.getElementById('btnAddReceivable').addEventListener('click', function() {
+const addReceivableBtn = document.getElementById('btnAddReceivable');
+if (addReceivableBtn) addReceivableBtn.addEventListener('click', function() {
     document.getElementById('receivableAmount').value = '';
-    document.getElementById('receivableDate').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('receivableDate').value = typeof omsToday === 'function' ? omsToday() : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     document.getElementById('receivableReference').value = '';
     document.getElementById('receivableDescription').value = '';
     new bootstrap.Modal(document.getElementById('receivableModal')).show();
 });
-document.getElementById('btnSaveReceivable').addEventListener('click', async function() {
+const saveReceivableBtn = document.getElementById('btnSaveReceivable');
+if (saveReceivableBtn) saveReceivableBtn.addEventListener('click', async function() {
     const amount = parseFloat(document.getElementById('receivableAmount').value);
     if (!amount || amount <= 0) { showError('Amount is required'); return; }
     try {
@@ -658,7 +727,7 @@ document.getElementById('btnSaveReceivable').addEventListener('click', async fun
             party_id: partyId,
             entry_type: document.getElementById('receivableType').value,
             amount,
-            entry_date: document.getElementById('receivableDate').value || new Date().toISOString().slice(0, 10),
+            entry_date: document.getElementById('receivableDate').value || (typeof omsToday === 'function' ? omsToday() : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())),
             reference: document.getElementById('receivableReference').value.trim(),
             description: document.getElementById('receivableDescription').value.trim(),
         }) });
@@ -723,38 +792,54 @@ function triggerAddContact() {
 document.getElementById('btnAddContact').addEventListener('click', triggerAddContact);
 document.getElementById('btnAddContact2').addEventListener('click', triggerAddContact);
 
-const btnSenior = document.getElementById('btnSeniorAttention');
-if (btnSenior) {
-    btnSenior.addEventListener('click', async function () {
-        const note = prompt('Why does this need senior attention?');
-        if (!note) return;
+const btnSeniorSave = document.getElementById('btnSeniorAttentionSave');
+if (btnSeniorSave) {
+    btnSeniorSave.addEventListener('click', async function () {
+        const note = String(document.getElementById('seniorAttentionNote').value || '').trim();
+        if (!note) {
+            showError('A note is required to flag senior attention.');
+            document.getElementById('seniorAttentionNote').focus();
+            return;
+        }
         try {
             await apiCall('/api/crm/escalations', {
                 method: 'POST',
                 body: JSON.stringify({ party_id: partyId, note: note })
             });
             showError('');
-            alert('Flagged for the director inbox.');
+            if (typeof showSuccess === 'function') showSuccess('Flagged for the director inbox.');
+            document.getElementById('seniorAttentionNote').value = '';
         } catch (e) {
             showError(e.message);
         }
     });
 }
 
-document.getElementById('btnAddActivity').addEventListener('click', function() {
+function omsNowLocal() {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date());
+    const get = type => parts.find(part => part.type === type).value;
+    return get('year') + '-' + get('month') + '-' + get('day') + 'T' + get('hour') + ':' + get('minute');
+}
+
+const addActivityBtn = document.getElementById('btnAddActivity');
+if (addActivityBtn) addActivityBtn.addEventListener('click', function() {
     document.getElementById('activitySubject').value = '';
     document.getElementById('activityDescription').value = '';
-    document.getElementById('activityDate').value = new Date().toISOString().slice(0, 16);
+    document.getElementById('activityDate').value = omsNowLocal();
     new bootstrap.Modal(document.getElementById('activityModal')).show();
 });
 
-document.getElementById('btnSaveActivity').addEventListener('click', async function() {
+const saveActivityBtn = document.getElementById('btnSaveActivity');
+if (saveActivityBtn) saveActivityBtn.addEventListener('click', async function() {
     const payload = {
         party_id: partyId,
         type: document.getElementById('activityType').value,
         subject: document.getElementById('activitySubject').value.trim(),
         description: document.getElementById('activityDescription').value.trim(),
-        activity_date: document.getElementById('activityDate').value || new Date().toISOString().slice(0, 19).replace('T', ' '),
+        activity_date: document.getElementById('activityDate').value || omsNowLocal().replace('T', ' '),
     };
     try {
         await apiCall('/api/crm/activities', { method: 'POST', body: JSON.stringify(payload) });

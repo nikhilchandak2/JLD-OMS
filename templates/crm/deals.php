@@ -1,10 +1,11 @@
 <!-- Deals list — the 7-stage pipeline. Terminal deals are excluded unless asked for. -->
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header mb-3">
     <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
         <div>
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-1">
-                    <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+                    <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
                     <li class="breadcrumb-item active">Deals</li>
                 </ol>
             </nav>
@@ -35,6 +36,10 @@
         </select>
     </div>
     <div class="col-12 col-md-3">
+        <label class="form-label visually-hidden" for="filterParty">Find a customer</label>
+        <input type="search" class="form-control" id="filterParty" placeholder="Customer name">
+    </div>
+    <div class="col-12 col-md-3">
         <div class="form-check mt-2">
             <input class="form-check-input" type="checkbox" id="filterHold">
             <label class="form-check-label" for="filterHold">On technical hold only</label>
@@ -42,6 +47,7 @@
     </div>
 </div>
 
+<div id="partyFilterNote" class="alert alert-secondary py-2 small d-none"></div>
 <div id="stageSummary" class="d-flex flex-wrap gap-2 mb-3"></div>
 
 <div class="table-responsive">
@@ -71,7 +77,16 @@ document.addEventListener('DOMContentLoaded', async function () {
     ['filterStatus', 'filterStage', 'filterHold'].forEach(function (id) {
         document.getElementById(id).addEventListener('change', loadDeals);
     });
+    document.getElementById('filterParty').addEventListener('input', renderDeals);
+    const partyId = new URLSearchParams(window.location.search).get('party_id');
+    if (partyId) {
+        const note = document.getElementById('partyFilterNote');
+        note.classList.remove('d-none');
+        note.innerHTML = 'Showing deals for one customer. <a href="/crm/deals">Show all deals</a>.';
+    }
 });
+
+let loadedDeals = [];
 
 async function loadSummary() {
     try {
@@ -106,32 +121,45 @@ async function loadDeals() {
 
     try {
         const res = await apiCall('/api/crm/deals?' + params.toString());
-        const deals = res.data || [];
-        if (deals.length === 0) {
-            body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">' +
-                'No deals match this view. <a href="/crm/deals/new">Capture an enquiry</a>.</td></tr>';
-            return;
-        }
-        body.innerHTML = deals.map(function (d) {
-            const hold = d.is_on_technical_hold
-                ? ' <span class="badge bg-warning text-dark" title="Waiting on a technical answer">Technical hold</span>'
-                : '';
-            const statusBadge = d.status === 'active' ? '' :
-                ' <span class="badge bg-secondary text-capitalize">' + escapeHtml(d.status) + '</span>';
-            return '<tr>' +
-                '<td>' + escapeHtml(d.party_name) + '</td>' +
-                '<td><a href="/crm/deals/' + d.id + '">' + escapeHtml(d.title || ('Deal #' + d.id)) + '</a>' + statusBadge + hold + '</td>' +
-                '<td>' + d.stage + '. ' + escapeHtml(d.stage_label) + '</td>' +
-                '<td>' + escapeHtml((d.grades || []).join(', ')) + '</td>' +
-                '<td class="text-end">' + (d.indicative_quantity_tonnes !== null && d.indicative_quantity_tonnes !== undefined ? escapeHtml(d.indicative_quantity_tonnes) : '—') + '</td>' +
-                '<td>' + escapeHtml(d.owner_name || '—') + '</td>' +
-                '<td>' + escapeHtml(d.stage_entered_at || '—') + '</td>' +
-                '<td class="text-end"><a class="btn btn-sm btn-outline-primary" href="/crm/deals/' + d.id + '">Open</a></td>' +
-                '</tr>';
-        }).join('');
+        loadedDeals = res.data || [];
+        renderDeals();
     } catch (e) {
         body.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-4">' + escapeHtml(e.message) + '</td></tr>';
     }
+}
+
+function renderDeals() {
+    const body = document.getElementById('dealsBody');
+    const query = document.getElementById('filterParty').value.trim().toLowerCase();
+    const deals = loadedDeals.filter(function (d) {
+        return !query || String(d.party_name || '').toLowerCase().includes(query) || String(d.title || '').toLowerCase().includes(query);
+    });
+    if (loadedDeals.length === 0) {
+        body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">' +
+            'No deals match this view. <a href="/crm/deals/new">Capture an enquiry</a>.</td></tr>';
+        return;
+    }
+    if (deals.length === 0) {
+        body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No deals match that customer.</td></tr>';
+        return;
+    }
+    body.innerHTML = deals.map(function (d) {
+        const hold = d.is_on_technical_hold
+            ? ' <span class="badge bg-warning text-dark" title="Waiting on a technical answer">Technical hold</span>'
+            : '';
+        const statusBadge = d.status === 'active' ? '' :
+            ' <span class="badge bg-secondary text-capitalize">' + escapeHtml(d.status) + '</span>';
+        return '<tr>' +
+            '<td><a href="/crm/parties/' + d.party_id + '">' + escapeHtml(d.party_name) + '</a></td>' +
+            '<td><a href="/crm/deals/' + d.id + '">' + escapeHtml(d.title || ('Deal #' + d.id)) + '</a>' + statusBadge + hold + '</td>' +
+            '<td>' + d.stage + '. ' + escapeHtml(d.stage_label) + '</td>' +
+            '<td>' + escapeHtml((d.grades || []).join(', ')) + '</td>' +
+            '<td class="text-end">' + (d.indicative_quantity_tonnes !== null && d.indicative_quantity_tonnes !== undefined ? escapeHtml(d.indicative_quantity_tonnes) : '—') + '</td>' +
+            '<td>' + escapeHtml(d.owner_name || '—') + '</td>' +
+            '<td>' + escapeHtml(typeof formatDate === 'function' ? formatDate(d.stage_entered_at) : (d.stage_entered_at || '—')) + '</td>' +
+            '<td class="text-end"><a class="btn btn-sm btn-outline-primary" href="/crm/deals/' + d.id + '">Open</a></td>' +
+            '</tr>';
+    }).join('');
 }
 
 function showDealsError(message) {

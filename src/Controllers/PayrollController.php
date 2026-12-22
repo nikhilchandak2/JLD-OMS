@@ -45,7 +45,18 @@ class PayrollController
 
     public function rules(): void
     {
-        $this->run(fn(array $actor) => ['data' => $this->payroll->listRules($actor)]);
+        $this->run(fn(array $actor) => [
+            'data' => $this->payroll->listRules($actor),
+            'fields' => $this->payroll->ruleFields($actor),
+        ]);
+    }
+
+    public function createRule(): void
+    {
+        $this->run(fn(array $actor) => [
+            'data' => $this->payroll->createRule($this->input(), $actor),
+            'message' => 'Dated rule saved.',
+        ]);
     }
 
     public function updateRule(string $id): void

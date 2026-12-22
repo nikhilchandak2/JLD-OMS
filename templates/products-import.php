@@ -1,4 +1,5 @@
 <!-- Import products from CSV -->
+<?php include __DIR__ . '/partials/admin-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
         <div>

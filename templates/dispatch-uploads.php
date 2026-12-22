@@ -1,24 +1,21 @@
 <?php require __DIR__ . '/partials/dispatch-nav.php'; ?>
 
-<div class="page-header">
+<div class="page-header mb-3">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-cloud-upload me-2"></i>Busy Invoice Uploads
+                <i class="bi bi-cloud-upload me-2" aria-hidden="true"></i>Upload history
             </h1>
-            <p class="page-subtitle">History of CSV / PDF invoice files uploaded from Busy</p>
+            <p class="page-subtitle text-break">
+                <strong><?= htmlspecialchars($active_company['name'] ?? 'All companies', ENT_QUOTES, 'UTF-8') ?></strong>
+                · Past Busy files. Download the saved CSV or PDF when a file was kept.
+            </p>
         </div>
-        <div class="d-flex gap-2">
-            <a href="/dispatch" class="btn btn-primary">
-                <i class="bi bi-plus-circle me-1"></i> Upload new file
-            </a>
-            <a href="/dispatch/daily" class="btn btn-outline-secondary">
-                <i class="bi bi-calendar3 me-1"></i> Daily ledger
-            </a>
-            <a href="/dispatch/invoices" class="btn btn-outline-info">
-                <i class="bi bi-list-ul me-1"></i> All invoices
-            </a>
-        </div>
+        <?php if (in_array($user['role'] ?? '', ['admin', 'dispatch', 'order_processing'], true)): ?>
+        <a href="/dispatch#busyUploadModal" class="btn btn-primary">
+            <i class="bi bi-upload me-1" aria-hidden="true"></i> Upload Busy invoice
+        </a>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -50,9 +47,7 @@
             </div>
         </div>
         <p class="text-muted small mt-3 mb-0">
-            Filter by <strong>invoice date</strong> (e.g. 1 Jul 2026), not the day the file was uploaded.
-            New uploads keep the CSV/PDF for download. Older batches show as
-            <span class="badge bg-secondary">legacy</span> (file not retained).
+            Filter by <strong>invoice date</strong>, not upload date. Older uploads have no saved file.
         </p>
     </div>
 </div>
@@ -86,7 +81,7 @@
                         <th class="text-end">Unmapped</th>
                         <th class="text-end">Failed</th>
                         <th>Status</th>
-                        <th></th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -94,8 +89,8 @@
                 </tbody>
             </table>
         </div>
-        <nav>
-            <ul class="pagination justify-content-center" id="pagination"></ul>
+        <nav aria-label="Upload pages">
+            <ul class="pagination justify-content-center flex-wrap" id="pagination"></ul>
         </nav>
     </div>
 </div>
@@ -117,7 +112,8 @@ function statusBadge(status) {
         legacy: 'secondary',
     };
     const cls = map[status] || 'secondary';
-    return `<span class="badge bg-${cls}">${escapeHtml(status || '—')}</span>`;
+    const label = status === 'legacy' ? 'Older' : (status || '—');
+    return `<span class="badge text-bg-${cls}">${escapeHtml(label)}</span>`;
 }
 
 function formatBytes(n) {
@@ -131,7 +127,9 @@ function formatBytes(n) {
 
 async function loadUploads(page = 0) {
     const tbody = document.querySelector('#uploadsTable tbody');
-    tbody.innerHTML = '<tr><td colspan="11" class="text-center text-muted">Loading…</td></tr>';
+    document.getElementById('pagination').innerHTML = '';
+    document.getElementById('uploadsSummary').textContent = '—';
+    tbody.innerHTML = '<tr><td colspan="11" class="text-center text-muted p-4"><span role="status">Loading…</span></td></tr>';
     showError('');
 
     try {
@@ -210,12 +208,12 @@ async function loadUploads(page = 0) {
                     <td>${escapeHtml(row.uploaded_by_name || '—')}</td>
                     <td class="text-end">${row.invoice_count ?? 0}</td>
                     <td class="text-end text-success">${row.mapped_count ?? 0}</td>
-                    <td class="text-end text-warning">${row.unmapped_count ?? 0}</td>
+                    <td class="text-end text-warning-emphasis">${row.unmapped_count ?? 0}</td>
                     <td class="text-end text-danger">${row.failed_count ?? 0}</td>
                     <td>${statusBadge(row.status)}</td>
                     <td class="text-nowrap">
                         ${downloadBtn}
-                        <a class="btn btn-sm btn-outline-secondary ms-1" href="${dailyLink}" title="Open daily ledger">
+                        <a class="btn btn-sm btn-outline-secondary ms-1" href="${dailyLink}" aria-label="Open daily ledger" title="Open daily ledger">
                             <i class="bi bi-table"></i>
                         </a>
                     </td>
@@ -225,8 +223,9 @@ async function loadUploads(page = 0) {
 
         renderPagination(pagination);
     } catch (error) {
-        tbody.innerHTML = `<tr><td colspan="11" class="text-center text-danger">${escapeHtml(error.message || 'Failed to load')}</td></tr>`;
-        document.getElementById('uploadsSummary').textContent = '—';
+        tbody.innerHTML = `<tr><td colspan="11" class="text-center p-4">
+            <button type="button" class="btn btn-outline-primary" onclick="loadUploads(${page})">Retry</button>
+        </td></tr>`;
         showError(error.message || 'Failed to load uploads');
     }
 }

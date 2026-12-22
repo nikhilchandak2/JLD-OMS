@@ -1,8 +1,11 @@
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header mb-3">
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-1">
-            <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+            <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>"><?= ($user['role'] ?? '') === 'dispatch' ? 'Dispatch' : 'CRM' ?></a></li>
+            <?php if (($user['role'] ?? '') !== 'dispatch'): ?>
             <li class="breadcrumb-item"><a href="/crm/forecasts">Forecast</a></li>
+            <?php endif; ?>
             <li class="breadcrumb-item active">Forecast vs actual</li>
         </ol>
     </nav>
@@ -29,7 +32,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         const accounts = d.by_account || [];
         let html = '';
         if (d.period) {
-            html += '<p class="small text-muted">Period ' + escapeHtml(d.period.year_month) + ' · as-of from the nightly rebuild.</p>';
+            html += '<p class="small text-muted">Period ' + escapeHtml(d.period.year_month) + ' · forecast lines against this month’s dispatches.</p>';
         }
         html += '<h2 class="h5 mt-3">By grade</h2>';
         if (grades.length === 0) {

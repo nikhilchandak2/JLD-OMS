@@ -8,6 +8,7 @@ use App\Services\WheelsEyeHistoricalTripsService;
 use App\Services\TripDetectionService;
 use App\Repositories\VehicleRepository;
 use App\Repositories\GPSTrackingRepository;
+use App\Support\FleetAccess;
 use App\Support\WheelsEyeSyncLock;
 
 class TrackingController
@@ -31,10 +32,7 @@ class TrackingController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -120,10 +118,7 @@ class TrackingController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -169,11 +164,7 @@ class TrackingController
         $syncKey = $_GET['key'] ?? $_SERVER['HTTP_X_SYNC_KEY'] ?? null;
         $validSyncKey = $_ENV['TRACKING_SYNC_KEY'] ?? null;
         $allowedByKey = $validSyncKey !== null && $validSyncKey !== '' && hash_equals((string)$validSyncKey, (string)$syncKey);
-        $user = $this->authService->getCurrentUser();
-
-        if (!$allowedByKey && !$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!$allowedByKey && !FleetAccess::require($this->authService)) {
             return;
         }
 
@@ -245,10 +236,7 @@ class TrackingController
         $validSyncKey = $_ENV['TRACKING_SYNC_KEY'] ?? null;
         $allowedByKey = $validSyncKey !== null && $validSyncKey !== '' && hash_equals((string)$validSyncKey, (string)$syncKey);
 
-        $user = $this->authService->getCurrentUser();
-        if (!$allowedByKey && !$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!$allowedByKey && !FleetAccess::require($this->authService)) {
             return;
         }
 
@@ -294,10 +282,7 @@ class TrackingController
     {
         header('Content-Type: application/json');
 
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
 
@@ -324,10 +309,7 @@ class TrackingController
     {
         header('Content-Type: application/json');
 
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
 
@@ -383,10 +365,7 @@ class TrackingController
     {
         header('Content-Type: application/json');
 
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
 

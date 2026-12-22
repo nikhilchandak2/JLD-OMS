@@ -66,6 +66,28 @@ class DataFeedRunRepository
         );
     }
 
+    /** Same ordering as latestCompleted(), including backdated uploads and same-day replacements. */
+    public function latestCompletedStamps(): array
+    {
+        if (!\App\Support\TableSchema::hasTable('data_feed_runs')) {
+            return [];
+        }
+        $rows = $this->database->fetchAll(
+            "SELECT f.feed_key, f.company_id, r.id, r.business_date, r.as_of
+             FROM data_feeds f
+             JOIN data_feed_runs r ON r.id = (
+                 SELECT s.id FROM data_feed_runs s
+                 WHERE s.feed_key = f.feed_key AND s.company_id = f.company_id AND s.status = 'completed'
+                 ORDER BY s.business_date DESC, s.id DESC LIMIT 1
+             )"
+        );
+        $stamps = [];
+        foreach ($rows as $row) {
+            $stamps[$row['feed_key']][(int)$row['company_id']] = $row;
+        }
+        return $stamps;
+    }
+
     public function create(array $data): int
     {
         $this->database->execute(

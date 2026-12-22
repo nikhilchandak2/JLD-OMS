@@ -56,11 +56,7 @@ class DataFreshnessService
         $this->assertFeedKey($feedKey);
         $this->feeds->ensureForCompany($companyId);
 
-        $now = $this->now($now);
         $feed = $this->feeds->findByKeyAndCompany($feedKey, $companyId);
-        $deadline = $feed['deadline_local_time'] ?? ($this->config['feeds'][$feedKey]['deadline_local_time'] ?? '09:00:00');
-        $expected = $this->expectedBusinessDate($now, (string)$deadline);
-
         $run = $this->runs->latestCompleted($feedKey, $companyId);
         $company = $feed['company_name'] ?? null;
         if ($company === null) {
@@ -73,6 +69,34 @@ class DataFreshnessService
             }
         }
 
+        return $this->entityState($feedKey, $companyId, $company, $feed, $run, $this->now($now));
+    }
+
+    /** Reuse feed metadata and one snapshot of completed runs for the entire page. */
+    public function statesForFeeds(array $feeds, ?DateTimeInterface $now = null): array
+    {
+        if (!$feeds) {
+            return [];
+        }
+        $now = $this->now($now);
+        $stamps = $this->runs->latestCompletedStamps();
+        $states = [];
+        foreach ($feeds as $feed) {
+            $key = $feed['feed_key'];
+            $this->assertFeedKey($key);
+            $id = (int)$feed['company_id'];
+            $states[$key][$id] = $this->entityState(
+                $key, $id, $feed['company_name'], $feed, $stamps[$key][$id] ?? null, $now
+            );
+        }
+        return $states;
+    }
+
+    private function entityState(string $feedKey, int $companyId, ?string $company, ?array $feed,
+                                 ?array $run, DateTimeImmutable $now): array
+    {
+        $deadline = $feed['deadline_local_time'] ?? ($this->config['feeds'][$feedKey]['deadline_local_time'] ?? '09:00:00');
+        $expected = $this->expectedBusinessDate($now, (string)$deadline);
         if (!$run) {
             return [
                 'feed_key' => $feedKey,
@@ -128,10 +152,29 @@ class DataFreshnessService
     {
         $this->assertFeedKey($feedKey);
         $this->feeds->ensureForAllCompanies();
-        $now = $this->now($now);
+        $states = $this->statesForFeeds($this->feeds->listActiveByKey($feedKey), $now);
+        return $this->groupState($feedKey, array_values($states[$feedKey] ?? []));
+    }
 
-        $feeds = $this->feeds->listActiveByKey($feedKey);
-        if ($feeds === []) {
+    public function groupBanners(?DateTimeInterface $now = null): array
+    {
+        $this->feeds->ensureForAllCompanies();
+        $keys = ['ledger', 'dispatch_day_file'];
+        $feeds = [];
+        foreach ($keys as $key) {
+            $feeds = array_merge($feeds, $this->feeds->listActiveByKey($key));
+        }
+        $states = $this->statesForFeeds($feeds, $now);
+        $banners = [];
+        foreach ($keys as $key) {
+            $banners[$key] = $this->banner($key, $this->groupState($key, array_values($states[$key] ?? [])));
+        }
+        return $banners;
+    }
+
+    private function groupState(string $feedKey, array $entities): array
+    {
+        if ($entities === []) {
             return [
                 'feed_key' => $feedKey,
                 'as_of' => null,
@@ -141,11 +184,6 @@ class DataFreshnessService
                 'entities' => [],
             ];
         }
-        $entities = [];
-        foreach ($feeds as $feed) {
-            $entities[] = $this->asOf($feedKey, (int)$feed['company_id'], $now);
-        }
-
         $missing = array_values(array_filter($entities, static fn($e) => $e['state'] === self::STATE_MISSING));
         $contributing = array_values(array_filter($entities, static fn($e) => $e['as_of'] !== null));
 
@@ -198,8 +236,14 @@ class DataFreshnessService
             ? $this->groupAsOf($feedKey, $now)
             : $this->asOf($feedKey, $companyId, $now);
 
+        return $this->banner($feedKey, $freshness);
+    }
+
+    private function banner(string $feedKey, array $freshness): array
+    {
         return array_merge($freshness, [
             'label' => $feedKey === 'ledger' ? 'Ledger' : 'Dispatch',
+            'stamp' => $this->formatStamp($freshness['as_of'] ?? ''),
             'tone' => $this->tone($freshness['state']),
             'message' => $this->message($feedKey, $freshness),
         ]);

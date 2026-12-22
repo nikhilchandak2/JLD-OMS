@@ -144,7 +144,10 @@ class ForecastService
         $this->assertYearMonth($ym);
         $period = $this->periods->findByYearMonth($ym);
         if ($period === null) {
-            if ($this->policy->can($actor['role'] ?? null, ForecastPolicy::MANAGE_PERIOD)) {
+            if ($ym === substr($asOf, 0, 7)) {
+                $opened = $this->openPeriod($ym, ['id' => $actor['id'] ?? null, 'role' => 'system']);
+                $periodRow = $this->periods->findById((int)$opened['id']);
+            } elseif ($this->policy->can($actor['role'] ?? null, ForecastPolicy::MANAGE_PERIOD)) {
                 $period = $this->openPeriod($ym, $actor);
                 $periodRow = $this->periods->findById((int)$period['id']);
             } else {
@@ -250,11 +253,75 @@ class ForecastService
             ];
         }
 
+        $live = $this->liveActuals((int)$period['id'], (string)($period['period_month'] ?? $ym));
+
         return [
             'period' => $this->presentPeriod($period),
-            'by_grade' => $this->actuals->byGrade((int)$period['id']),
-            'by_account' => $this->actuals->byAccount((int)$period['id']),
+            'by_grade' => $live['by_grade'],
+            'by_account' => $live['by_account'],
             'purpose_line' => $this->config['purpose_line'],
+        ];
+    }
+
+    /**
+     * Current forecast lines against this month's dispatches. Does not wait for
+     * the nightly snapshot, so the vs-actual page is usable as soon as lines exist.
+     *
+     * @return array{by_grade:array<int,array<string,mixed>>,by_account:array<int,array<string,mixed>>}
+     */
+    private function liveActuals(int $periodId, string $yearMonth): array
+    {
+        $from = $yearMonth . '-01';
+        $to = (new \DateTimeImmutable($from))->modify('first day of next month')->format('Y-m-d');
+        $dispatched = $this->actuals->dispatchedTonnesByPartyGrade($from, $to);
+        $lines = $this->lines->findForPeriod(null, $periodId);
+        $byGrade = [];
+        $byAccount = [];
+        foreach ($lines as $line) {
+            $partyId = (int)$line['party_id'];
+            $grade = strtoupper((string)$line['grade_code']);
+            $actual = $dispatched[$partyId . '|' . $grade] ?? 0.0;
+            $low = (float)$line['qty_low_tonnes'];
+            $high = (float)$line['qty_high_tonnes'];
+            $mid = ($low + $high) / 2;
+            $variance = round($actual - $mid, 2);
+            if (!isset($byGrade[$grade])) {
+                $byGrade[$grade] = [
+                    'grade_code' => $grade,
+                    'forecast_low' => 0.0,
+                    'forecast_high' => 0.0,
+                    'actual_tonnes' => 0.0,
+                    'variance_vs_midpoint' => 0.0,
+                    'as_of' => null,
+                ];
+            }
+            $byGrade[$grade]['forecast_low'] += $low;
+            $byGrade[$grade]['forecast_high'] += $high;
+            $byGrade[$grade]['actual_tonnes'] += $actual;
+            $byGrade[$grade]['variance_vs_midpoint'] += $variance;
+
+            if (!isset($byAccount[$partyId])) {
+                $byAccount[$partyId] = [
+                    'party_id' => $partyId,
+                    'party_name' => (string)($line['party_name'] ?? ''),
+                    'forecast_low' => 0.0,
+                    'forecast_high' => 0.0,
+                    'actual_tonnes' => 0.0,
+                    'variance_vs_midpoint' => 0.0,
+                    'as_of' => null,
+                ];
+            }
+            $byAccount[$partyId]['forecast_low'] += $low;
+            $byAccount[$partyId]['forecast_high'] += $high;
+            $byAccount[$partyId]['actual_tonnes'] += $actual;
+            $byAccount[$partyId]['variance_vs_midpoint'] += $variance;
+        }
+        ksort($byGrade);
+        uasort($byAccount, static fn(array $a, array $b) => strcmp($a['party_name'], $b['party_name']));
+
+        return [
+            'by_grade' => array_values($byGrade),
+            'by_account' => array_values($byAccount),
         ];
     }
 

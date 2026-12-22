@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Services\AuthService;
 use App\Middleware\CsrfMiddleware;
 use App\Support\CompanyContext;
+use App\Repositories\BusyDailyInvoiceRepository;
 use App\Repositories\CompanyRepository;
 
 class WebController
@@ -53,7 +54,7 @@ class WebController
             'order_processing' => '/orders',
             'entry' => '/orders',
             'view' => '/orders',
-            'accounts' => '/admin/parties',
+            'accounts' => '/admin/outstanding',
             'operator' => '/vehicles',
             'crm' => '/crm',
             'sales' => '/orders',
@@ -67,7 +68,7 @@ class WebController
     public function orders(): void
     {
         $this->requireAuth();
-        if (!$this->authService->hasAnyRole(['admin', 'order_processing', 'entry', 'view', 'sales', 'dispatch'])) {
+        if (!$this->authService->hasAnyRole(['admin', 'order_processing', 'entry', 'view', 'sales', 'dispatch', 'crm'])) {
             http_response_code(403);
             $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Orders access required']);
             return;
@@ -86,7 +87,7 @@ class WebController
         
         $user = $this->authService->getCurrentUser();
         
-        if (!$this->authService->hasAnyRole(['entry', 'admin', 'order_processing', 'sales'])) {
+        if (!$this->authService->hasAnyRole(['entry', 'admin', 'order_processing', 'sales', 'crm'])) {
             http_response_code(403);
             $this->renderTemplate('error', [
                 'title' => 'Access Denied',
@@ -105,7 +106,7 @@ class WebController
     public function orderDetail(int $id): void
     {
         $this->requireAuth();
-        if (!$this->authService->hasAnyRole(['admin', 'order_processing', 'entry', 'view', 'sales', 'dispatch'])) {
+        if (!$this->authService->hasAnyRole(['admin', 'order_processing', 'entry', 'view', 'sales', 'dispatch', 'crm'])) {
             http_response_code(403);
             $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Orders access required']);
             return;
@@ -115,10 +116,11 @@ class WebController
             'title' => 'Order Details',
             'user' => $user,
             'order_id' => $id,
-            'can_edit_orders' => $this->authService->hasAnyRole(['admin', 'order_processing', 'entry', 'sales']),
+            'can_edit_orders' => $this->authService->hasAnyRole(['admin', 'order_processing', 'entry', 'sales', 'crm']),
             'can_delete_orders' => $this->authService->hasRole('admin'),
             'can_force_delete_orders' => $this->authService->hasRole('admin'),
             'can_delete_dispatches' => $this->authService->hasRole('admin'),
+            'can_download_eway' => $this->authService->hasAnyRole(['admin', 'order_processing', 'entry', 'view', 'sales', 'dispatch']),
             'csrf_token' => CsrfMiddleware::getToken()
         ]);
     }
@@ -126,19 +128,38 @@ class WebController
     public function dispatchHandoffs(): void
     {
         $this->requireAuth();
-        if (!$this->authService->hasAnyRole(['admin', 'dispatch', 'order_processing', 'accounts', 'crm', 'sales'])) {
+        if (!$this->authService->hasAnyRole(['admin', 'accounts'])) {
             http_response_code(403);
-            $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Handoff access required']);
+            $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Invoice review is for Accounts and Admin.']);
             return;
         }
         $user = $this->authService->getCurrentUser();
+        $canReview = $this->authService->hasAnyRole(['admin', 'accounts']);
+        $invoiceReview = [];
+        if ($canReview) {
+            CompanyContext::initializeForUser();
+        }
+        $companyId = CompanyContext::getActiveCompanyId();
+        $reviewPage = max(1, min(1000000, (int)($_GET['review_page'] ?? 1)));
+        $reviewLimit = 20;
+        if ($canReview && $companyId) {
+            $invoiceReview = (new BusyDailyInvoiceRepository())->findDaily([
+                'company_id' => $companyId,
+                'mapping_status' => 'accounts_review',
+                'limit' => $reviewLimit,
+                'offset' => ($reviewPage - 1) * $reviewLimit,
+            ]);
+        }
         $this->renderTemplate('dispatch-handoffs', [
-            'title' => 'Handoff packets',
+            'title' => 'Invoice review',
+            'invoice_review' => $invoiceReview,
+            'review_page' => $reviewPage,
+            'review_limit' => $reviewLimit,
             'user' => $user,
             'csrf_token' => CsrfMiddleware::getToken(),
             'can_ack_sales' => $this->authService->hasAnyRole(['admin', 'dispatch', 'order_processing']),
             'can_create_accounts' => $this->authService->hasAnyRole(['admin', 'dispatch', 'order_processing', 'accounts']),
-            'can_ack_accounts' => $this->authService->hasAnyRole(['admin', 'accounts']),
+            'can_ack_accounts' => $canReview,
         ]);
     }
 
@@ -172,7 +193,7 @@ class WebController
         }
         $user = $this->authService->getCurrentUser();
         $this->renderTemplate('dispatch-history', [
-            'title' => 'Dispatch History',
+            'title' => 'History',
             'user' => $user,
             'csrf_token' => CsrfMiddleware::getToken()
         ]);
@@ -189,7 +210,7 @@ class WebController
         }
         $user = $this->authService->getCurrentUser();
         $this->renderTemplate('dispatch-reject-transfers', [
-            'title' => 'Rejected & Transferred Trucks',
+            'title' => 'Rejected trucks',
             'user' => $user,
             'csrf_token' => CsrfMiddleware::getToken()
         ]);
@@ -206,7 +227,7 @@ class WebController
         }
         $user = $this->authService->getCurrentUser();
         $this->renderTemplate('dispatch-daily', [
-            'title' => 'Daily Busy Dispatches',
+            'title' => "Today's Busy invoices",
             'user' => $user,
             'csrf_token' => CsrfMiddleware::getToken()
         ]);
@@ -223,7 +244,7 @@ class WebController
         }
         $user = $this->authService->getCurrentUser();
         $this->renderTemplate('dispatch-uploads', [
-            'title' => 'Busy Invoice Uploads',
+            'title' => 'Upload history',
             'user' => $user,
             'csrf_token' => CsrfMiddleware::getToken()
         ]);
@@ -240,7 +261,7 @@ class WebController
         }
         $user = $this->authService->getCurrentUser();
         $this->renderTemplate('dispatch-invoices', [
-            'title' => 'All Busy Invoices',
+            'title' => 'All invoices',
             'user' => $user,
             'csrf_token' => CsrfMiddleware::getToken()
         ]);
@@ -402,6 +423,7 @@ class WebController
             'title' => 'Party Management',
             'user' => $user,
             'can_delete_parties' => $this->authService->hasRole('admin'),
+            'can_open_crm' => $this->authService->hasAnyRole(['entry', 'admin', 'crm', 'sales', 'marketing', 'technical']),
             'csrf_token' => CsrfMiddleware::getToken()
         ]);
     }
@@ -712,6 +734,21 @@ class WebController
     /**
      * Email & WhatsApp reminders – runs external Python script. Accounts + admin only.
      */
+    public function outstanding(): void
+    {
+        $this->requireAuth();
+        if (!$this->authService->hasAnyRole(['admin', 'accounts'])) {
+            http_response_code(403);
+            $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Accounts access required']);
+            return;
+        }
+        $this->renderTemplate('admin/outstanding', [
+            'title' => 'Outstanding',
+            'user' => $this->authService->getCurrentUser(),
+            'csrf_token' => CsrfMiddleware::getToken(),
+        ]);
+    }
+
     public function reminders(): void
     {
         $this->requireAuth();
@@ -721,16 +758,13 @@ class WebController
             return;
         }
         $user = $this->authService->getCurrentUser();
-        // Always offer both BusyPayBot companies; backend chooses script path per selection.
-        $reminderCompanies = [
-            ['id' => 'jld_minerals', 'label' => 'JLD Minerals Private Limited'],
-            ['id' => 'jaichand', 'label' => 'Jaichand Lal Daga'],
-        ];
+        CompanyContext::initializeForUser();
         $this->renderTemplate('admin/reminders', [
             'title' => 'Email & WhatsApp Reminders',
             'user' => $user,
             'csrf_token' => CsrfMiddleware::getToken(),
-            'reminder_companies' => $reminderCompanies,
+            'reminder_companies' => \App\Support\ReminderCompany::choices(),
+            'reminder_default_company' => \App\Support\ReminderCompany::fromActiveCompany(),
         ]);
     }
 
@@ -779,7 +813,13 @@ class WebController
 
     public function crmPartyBriefing(string $id): void
     {
-        $this->renderCrmPipelinePage('crm/briefing', 'Account briefing', [
+        $this->requireAuth();
+        if (!(new \App\Services\BriefingPolicy())->can($this->authService->getCurrentUser()['role'] ?? null, \App\Services\BriefingPolicy::VIEW)) {
+            http_response_code(403);
+            $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Account briefing is not available for this role.']);
+            return;
+        }
+        $this->renderCrmDealPage('crm/briefing', 'Account briefing', [
             'party_id' => (int)$id,
             'can_write_handover' => $this->authService->hasAnyRole(['admin', 'crm', 'sales']),
         ]);
@@ -820,17 +860,23 @@ class WebController
 
     public function crmDeals(): void
     {
-        $this->renderCrmPipelinePage('crm/deals', 'Deals - CRM');
+        $this->renderCrmDealPage('crm/deals', 'Deals - CRM');
     }
 
     public function crmDealNew(): void
     {
-        $this->renderCrmPipelinePage('crm/deal-new', 'New enquiry - CRM');
+        $this->requireAuth();
+        if (!$this->authService->hasAnyRole(['admin', 'crm', 'sales', 'entry'])) {
+            http_response_code(403);
+            $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'You do not have permission to capture an enquiry.']);
+            return;
+        }
+        $this->renderCrmDealPage('crm/deal-new', 'New enquiry - CRM');
     }
 
     public function crmDealDetail(string $id): void
     {
-        $this->renderCrmPipelinePage('crm/deal-detail', 'Deal - CRM', ['deal_id' => (int)$id]);
+        $this->renderCrmDealPage('crm/deal-detail', 'Deal - CRM', ['deal_id' => (int)$id]);
     }
 
     public function crmTechnicalQueue(): void
@@ -853,7 +899,7 @@ class WebController
 
     public function crmVisitNew(): void
     {
-        $this->renderCrmPipelinePage('crm/visit-log', 'Log visit', [
+        $this->renderCrmDealPage('crm/visit-log', 'Log visit', [
             'party_id' => (int)($_GET['party_id'] ?? 0),
             'deal_id' => (int)($_GET['deal_id'] ?? 0),
         ]);
@@ -861,12 +907,12 @@ class WebController
 
     public function crmVisitsOverdue(): void
     {
-        $this->renderCrmPipelinePage('crm/visits-overdue', 'Overdue follow-ups');
+        $this->renderCrmDealPage('crm/visits-overdue', 'Overdue follow-ups');
     }
 
     public function crmDormancy(): void
     {
-        $this->renderCrmPipelinePage('crm/dormancy', 'Dormant accounts');
+        $this->renderCrmDealPage('crm/dormancy', 'Dormant accounts');
     }
 
     public function crmEscalations(): void
@@ -882,17 +928,27 @@ class WebController
 
     public function crmForecasts(): void
     {
-        $this->renderCrmPipelinePage('crm/forecast', 'Monthly forecast');
+        $this->renderCrmDealPage('crm/forecast', 'Monthly forecast');
     }
 
     public function crmForecastActuals(): void
     {
-        $this->renderCrmPipelinePage('crm/forecast-actuals', 'Forecast vs actual');
+        $this->requireAuth();
+        if (!(new \App\Services\ForecastPolicy())->can($this->authService->getCurrentUser()['role'] ?? null, \App\Services\ForecastPolicy::VIEW_ACTUALS)) {
+            http_response_code(403);
+            $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Forecast actuals are not available for this role.']);
+            return;
+        }
+        $this->renderTemplate('crm/forecast-actuals', [
+            'title' => 'Forecast vs actual',
+            'user' => $this->authService->getCurrentUser(),
+            'csrf_token' => CsrfMiddleware::getToken(),
+        ]);
     }
 
     public function crmPipeline(): void
     {
-        $this->renderCrmPipelinePage('crm/pipeline', 'Pipeline');
+        $this->renderCrmDealPage('crm/pipeline', 'Pipeline');
     }
 
     public function dataFeeds(): void
@@ -902,6 +958,13 @@ class WebController
 
     public function dataFeedsUpload(): void
     {
+        $this->requireAuth();
+        $role = $this->authService->getCurrentUser()['role'] ?? null;
+        if (!(new \App\Services\DataFeedPolicy())->can($role, \App\Services\DataFeedPolicy::UPLOAD)) {
+            http_response_code(403);
+            $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Data feed upload is not available for this role.']);
+            return;
+        }
         $this->renderDataFeedPage('data-feeds/upload', 'Upload data feed');
     }
 
@@ -923,6 +986,11 @@ class WebController
     public function payrollEmployees(): void
     {
         $this->renderPayrollPage('payroll/employees', 'Employees');
+    }
+
+    public function payrollAttendance(): void
+    {
+        $this->renderPayrollPage('payroll/attendance', 'Attendance');
     }
 
     public function payrollEmployeeDetail(string $id): void
@@ -955,7 +1023,35 @@ class WebController
 
     public function payrollRules(): void
     {
-        $this->renderPayrollPage('payroll/rules', 'Statutory rules', ['can_edit_rules' => $this->authService->hasRole('admin')]);
+        $this->requireAuth();
+        if ($this->authService->hasRole('admin')) {
+            http_response_code(302);
+            header('Location: /admin/payroll-rules');
+            return;
+        }
+        http_response_code(403);
+        $this->renderTemplate('error', [
+            'title' => 'Access Denied',
+            'message' => 'Payroll rules are maintained by Admin.',
+        ]);
+    }
+
+    public function adminPayrollRules(): void
+    {
+        $this->requireAuth();
+        if (!$this->authService->hasRole('admin')) {
+            http_response_code(403);
+            $this->renderTemplate('error', [
+                'title' => 'Access Denied',
+                'message' => 'Admin access required',
+            ]);
+            return;
+        }
+        $this->renderTemplate('admin/payroll-rules', [
+            'title' => 'Payroll rules',
+            'user' => $this->authService->getCurrentUser(),
+            'csrf_token' => CsrfMiddleware::getToken(),
+        ]);
     }
 
     private function renderPayrollPage(string $template, string $title, array $extra = []): void
@@ -979,6 +1075,21 @@ class WebController
         if (!$this->authService->hasAnyRole(['admin', 'entry', 'crm', 'accounts', 'sales'])) {
             http_response_code(403);
             $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Data feed access required']);
+            return;
+        }
+        $this->renderTemplate($template, array_merge([
+            'title' => $title,
+            'user' => $this->authService->getCurrentUser(),
+            'csrf_token' => CsrfMiddleware::getToken()
+        ], $extra));
+    }
+
+    private function renderCrmDealPage(string $template, string $title, array $extra = []): void
+    {
+        $this->requireAuth();
+        if (!$this->authService->hasAnyRole(['entry', 'admin', 'crm', 'sales', 'marketing'])) {
+            http_response_code(403);
+            $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'CRM access required']);
             return;
         }
         $this->renderTemplate($template, array_merge([
@@ -1032,6 +1143,7 @@ class WebController
         
         $this->renderTemplate('busy-integration', [
             'title' => 'Busy Integration',
+            'user' => $this->authService->getCurrentUser(),
             'csrf_token' => CsrfMiddleware::getToken()
         ]);
     }

@@ -1,6 +1,7 @@
 <!-- This template is for viewing trips for a specific vehicle -->
 <!-- It can be accessed via /trips/vehicle/{id} -->
 <!-- Similar structure to trips.php but filtered by vehicle -->
+<?php include __DIR__ . '/partials/fleet-nav.php'; ?>
 
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start">

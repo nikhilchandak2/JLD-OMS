@@ -1,4 +1,5 @@
 <!-- Export Documents (Nepal) – standalone module. Not linked to OMS orders, tracking, or admin. -->
+<?php include __DIR__ . '/../partials/accounts-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
         <div>

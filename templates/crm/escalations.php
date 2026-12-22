@@ -1,12 +1,13 @@
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header mb-3">
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-1">
-            <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+            <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
             <li class="breadcrumb-item active">Escalations</li>
         </ol>
     </nav>
     <h1 class="page-title mb-0">Escalation inbox</h1>
-    <p class="text-muted small mb-0">Context is the state at trigger time. Acknowledging stops the nightly job from raising it again.</p>
+    <p class="text-muted small mb-0">Context is the state at trigger time. Opening this inbox refreshes automatic items if tonight’s job has not run yet. Acknowledging stops the job from raising the same episode again.</p>
 </div>
 
 <div id="error-container" class="error-message mb-3"></div>
@@ -36,8 +37,13 @@ function snapshotHtml(snap) {
 async function act(id, action) {
     let body = {};
     if (action === 'resolve' || action === 'dismiss') {
-        const note = prompt(action === 'dismiss' ? 'Why dismiss?' : 'Resolution note');
-        if (!note) return;
+        const noteEl = document.getElementById('escalationNote' + id);
+        const note = String(noteEl ? noteEl.value : '').trim();
+        if (!note) {
+            showError(action === 'dismiss' ? 'A reason is required to dismiss.' : 'A resolution note is required.');
+            if (noteEl) noteEl.focus();
+            return;
+        }
         body = { resolution_note: note };
     }
     try {
@@ -60,7 +66,7 @@ async function loadInbox() {
         const res = await apiCall('/api/crm/escalations');
         const list = res.data || [];
         if (list.length === 0) {
-            el.innerHTML = '<p class="text-muted mb-0">Inbox is clear.</p>';
+            el.innerHTML = '<p class="text-muted mb-0">No open escalations. Automatic items appear when this inbox opens or after the nightly refresh, or when someone flags an account for senior attention.</p>';
             return;
         }
         el.innerHTML = list.map(function (e) {
@@ -76,6 +82,8 @@ async function loadInbox() {
                 '<div class="small text-muted">' + escapeHtml(e.trigger_label) + ' · ' + escapeHtml(e.triggered_on) + '</div></div>' +
                 badge + '</div>' +
                 snapshotHtml(e.context_snapshot) +
+                '<div class="mt-3"><label class="form-label small mb-1" for="escalationNote' + e.id + '">Note</label>' +
+                '<textarea class="form-control" id="escalationNote' + e.id + '" rows="2" maxlength="500"></textarea></div>' +
                 '<div class="d-flex flex-wrap gap-2 mt-3">' +
                 actions +
                 '<button type="button" class="btn btn-sm btn-success" data-act="resolve" data-id="' + e.id + '">Resolve</button>' +

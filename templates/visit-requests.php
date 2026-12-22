@@ -1,4 +1,5 @@
 <!-- Page Header -->
+<?php include __DIR__ . '/partials/crm-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start">
         <div>

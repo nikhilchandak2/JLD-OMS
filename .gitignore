@@ -17,6 +17,21 @@ scripts/reminders_runner.env
 /storage/fuel-reports/
 /storage/busy-invoice-uploads/
 /storage/logs/
+/storage/reminders_uploads/
+/storage/reminders_jobs/
+/storage/reminders_reports/
+
+# BusyPayBot runtime secrets and outputs (keep scripts in repo)
+/BusyPayBot/**/config.json
+/BusyPayBot/**/config.json.backup
+/BusyPayBot/**/reminder_history.json
+/BusyPayBot/**/master_contacts.csv
+/BusyPayBot/**/master_contacts - backup.csv
+/BusyPayBot/**/BillsReceivable.csv
+/BusyPayBot/**/output/
+/BusyPayBot/**/logs/
+/BusyPayBot/**/__pycache__/
+/BusyPayBot/.env
 
 # IDE
 .idea/
@@ -36,3 +51,10 @@ log.md
 # Temporary files
 *.tmp
 *.temp
+
+# Android fuel app build output
+mobile/fuel-app/.gradle/
+mobile/fuel-app/build/
+mobile/fuel-app/app/build/
+mobile/fuel-app/local.properties
+mobile/*.apk

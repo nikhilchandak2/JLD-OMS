@@ -5,9 +5,8 @@
     let partyName = '';
 
     function todayIso() {
-        const d = new Date();
-        const z = d.getTimezoneOffset() * 60000;
-        return new Date(d.getTime() - z).toISOString().slice(0, 10);
+        if (typeof omsToday === 'function') return omsToday();
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     }
 
     function loggedVia() {

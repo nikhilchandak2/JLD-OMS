@@ -14,6 +14,7 @@ use App\Repositories\CrmSampleRepository;
 use App\Repositories\CrmStageExitCriteriaRepository;
 use App\Repositories\CrmTechnicalFlagRepository;
 use App\Repositories\HandoffPacketRepository;
+use App\Support\CompanyContext;
 use App\Support\TableSchema;
 
 /**
@@ -378,6 +379,9 @@ class DealStageService
         $unmet = [];
         foreach ($configured as $row) {
             $fieldKey = $row['field_key'];
+            if ($fieldKey === 'handoff_packet_transferred') {
+                continue;
+            }
             $isDerived = in_array($fieldKey, self::DERIVED_CRITERIA, true);
             $value = $isDerived
                 ? $this->derivedValue($fieldKey, $deal)
@@ -500,7 +504,7 @@ class DealStageService
             return 'approved';
         }
 
-        $companyId = (int)($deal['company_id'] ?? 0);
+        $companyId = CompanyContext::companyIdOrActive((int)($deal['company_id'] ?? 0));
         if ($companyId <= 0) {
             $row = $this->database->fetch(TableSchema::firstActiveCompanyIdSql());
             $companyId = (int)($row['id'] ?? 0);

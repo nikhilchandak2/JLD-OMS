@@ -1,7 +1,8 @@
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header mb-3">
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-1">
-            <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+            <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
             <li class="breadcrumb-item active">Dormant accounts</li>
         </ol>
     </nav>
@@ -27,7 +28,8 @@ document.addEventListener('DOMContentLoaded', async function () {
             el.innerHTML = '<p class="text-muted mb-0">None on the latest nightly run. Accounts here last ordered (or never ordered) beyond the configured gap.</p>';
             return;
         }
-        el.innerHTML = '<div class="list-group">' + list.map(function (s) {
+        const asOf = list[0] && list[0].computed_on ? list[0].computed_on : '';
+        el.innerHTML = (asOf ? '<p class="small text-muted">Showing the snapshot from ' + escapeHtml(asOf) + '.</p>' : '') + '<div class="list-group">' + list.map(function (s) {
             const badge = s.severity === 'urgent'
                 ? '<span class="badge bg-danger">Urgent</span>'
                 : '<span class="badge bg-warning text-dark">Watch</span>';

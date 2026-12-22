@@ -36,16 +36,19 @@
 }
 </style>
 
-<div class="page-header">
+<div class="page-header mb-3">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-clock-history me-2"></i>Dispatch History
+                <i class="bi bi-clock-history me-2" aria-hidden="true"></i>History
             </h1>
-            <p class="page-subtitle" id="historySubtitle">All dispatches for the active company — including Busy invoice imports</p>
+            <p class="page-subtitle text-break">
+                <strong><?= htmlspecialchars($active_company['name'] ?? 'All companies', ENT_QUOTES, 'UTF-8') ?></strong>
+                · <span id="historySubtitle">Trucks already sent. Rejected trucks are on the next tab.</span>
+            </p>
         </div>
-        <button class="btn btn-primary" onclick="loadDispatchHistory()">
-            <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+        <button type="button" class="btn btn-outline-primary" onclick="loadDispatchHistory()">
+            <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i> Refresh
         </button>
     </div>
 </div>
@@ -64,7 +67,7 @@
                 <label for="filterEndDate" class="form-label">To</label>
                 <input type="date" class="form-control" id="filterEndDate" value="<?= date('Y-m-d') ?>">
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
                 <label for="filterStatus" class="form-label">Status</label>
                 <select class="form-select" id="filterStatus">
                     <option value="">All statuses</option>
@@ -73,8 +76,12 @@
                     <option value="transferred">Transferred</option>
                 </select>
             </div>
-            <div class="col-md-3">
-                <button class="btn btn-outline-primary w-100" onclick="loadDispatchHistory(true)">
+            <div class="col-md-2">
+                <label for="filterOrderNo" class="form-label">Order number</label>
+                <input type="text" class="form-control" id="filterOrderNo" autocomplete="off" placeholder="All orders">
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-primary w-100" onclick="applyHistoryFilters()">
                     <i class="bi bi-funnel me-1"></i> Apply Filters
                 </button>
             </div>
@@ -83,7 +90,7 @@
 </div>
 
 <div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center">
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
         <span><i class="bi bi-table me-2"></i>Dispatch Records</span>
         <small class="text-muted" id="historyPaginationInfo">—</small>
     </div>
@@ -113,7 +120,7 @@
             </table>
         </div>
     </div>
-    <div class="card-footer d-flex justify-content-between align-items-center">
+    <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
         <button class="btn btn-sm btn-outline-secondary" id="historyPrevBtn" onclick="changeHistoryPage(-1)" disabled>Previous</button>
         <span class="small text-muted" id="historyPageLabel">Page 1</span>
         <button class="btn btn-sm btn-outline-secondary" id="historyNextBtn" onclick="changeHistoryPage(1)" disabled>Next</button>
@@ -213,14 +220,16 @@ const historyPageSize = 25;
 let historyPage = 0;
 let historyTotal = 0;
 let historyRows = [];
-const filterOrderId = new URLSearchParams(window.location.search).get('order_id');
+const historyQuery = new URLSearchParams(window.location.search);
+let filterOrderId = historyQuery.get('order_id');
+let filterOrderNo = historyQuery.get('order_no') || '';
 
 function formatTransportDoc(d) {
     let html = '—';
     if (d.eway_bill_no) html = `<span class="badge bg-primary">E-way: ${escapeHtml(d.eway_bill_no)}</span>`;
     else if (d.rawana_no) html = `<span class="badge bg-secondary">Rawana: ${escapeHtml(d.rawana_no)}</span>`;
     if (d.has_eway_bill_file || d.eway_bill_file_path) {
-        html += ` <a href="/api/dispatches/${d.id}/eway-bill-file" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1"><i class="bi bi-file-earmark-pdf"></i></a>`;
+        html += ` <a href="/api/dispatches/${d.id}/eway-bill-file" target="_blank" aria-label="Open E-way bill" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1"><i class="bi bi-file-earmark-pdf"></i></a>`;
     }
     return html;
 }
@@ -251,22 +260,74 @@ function buildHistoryParams() {
     if (end) params.set('end_date', end);
     if (status) params.set('status', status);
     if (filterOrderId) params.set('order_id', filterOrderId);
+    else if (filterOrderNo) params.set('order_no', filterOrderNo);
     return params;
+}
+
+function historyToday() {
+    if (typeof omsToday === 'function') return omsToday();
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
+function syncHistoryUrl() {
+    const params = new URLSearchParams();
+    const start = document.getElementById('filterStartDate').value;
+    const end = document.getElementById('filterEndDate').value;
+    const status = document.getElementById('filterStatus').value;
+    if (start) params.set('start_date', start);
+    if (end) params.set('end_date', end);
+    if (status) params.set('status', status);
+    if (filterOrderId) params.set('order_id', filterOrderId);
+    else if (filterOrderNo) params.set('order_no', filterOrderNo);
+    const query = params.toString();
+    history.replaceState(history.state, '', location.pathname + (query ? '?' + query : ''));
+}
+
+function applyHistoryFilters() {
+    filterOrderNo = document.getElementById('filterOrderNo').value.trim();
+    if (filterOrderNo) filterOrderId = null;
+    syncHistoryUrl();
+    updateHistoryFilterBanner();
+    loadDispatchHistory(true);
+}
+
+function updateHistoryFilterBanner() {
+    const subtitle = document.getElementById('historySubtitle');
+    if (!subtitle) return;
+    if (!filterOrderId && !filterOrderNo) {
+        subtitle.textContent = 'Trucks already sent. Rejected trucks are on the next tab.';
+        return;
+    }
+    const label = filterOrderNo || ('order #' + filterOrderId);
+    subtitle.textContent = `Showing dispatches for ${label}. `;
+    const link = document.createElement('a');
+    link.href = '/dispatch/history';
+    link.textContent = 'Show all dispatches';
+    subtitle.appendChild(link);
 }
 
 async function loadDispatchHistory(resetPage = false) {
     if (resetPage) historyPage = 0;
     const tbody = document.querySelector('#dispatchHistoryTable tbody');
-    tbody.innerHTML = `<tr><td colspan="${historyColSpan}" class="text-center text-muted p-4">Loading…</td></tr>`;
+    document.getElementById('historyPaginationInfo').textContent = '—';
+    tbody.innerHTML = `<tr><td colspan="${historyColSpan}" class="text-center text-muted p-4"><span role="status">Loading…</span></td></tr>`;
 
     try {
         const response = await apiCall(`/api/dispatches?${buildHistoryParams().toString()}`);
         historyRows = response.data || [];
         historyTotal = response.pagination?.total ?? historyRows.length;
+        if (filterOrderId && !filterOrderNo && historyRows[0]?.order_no) {
+            filterOrderNo = historyRows[0].order_no;
+            document.getElementById('filterOrderNo').value = filterOrderNo;
+            updateHistoryFilterBanner();
+        }
         renderHistoryTable();
         updateHistoryPagination();
     } catch (error) {
-        tbody.innerHTML = `<tr><td colspan="${historyColSpan}" class="text-center text-danger p-4">${escapeHtml(error.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${historyColSpan}" class="text-center p-4">
+            <span role="alert" class="text-danger">${escapeHtml(error.message || 'Could not load dispatch history.')}</span>
+            <button type="button" class="btn btn-outline-primary ms-2" onclick="loadDispatchHistory()">Retry</button>
+        </td></tr>`;
     }
 }
 
@@ -280,9 +341,9 @@ function renderHistoryTable() {
     tbody.innerHTML = historyRows.map(d => {
         const isActive = (d.status || 'active') === 'active';
         const actions = canEditDispatch ? `<td class="text-end text-nowrap">
-            ${isActive ? `<button type="button" class="btn btn-sm btn-outline-warning me-1" onclick="openRejectTransferModal(${d.id})" title="Party rejected — transfer or credit note"><i class="bi bi-arrow-left-right"></i></button>` : ''}
-            ${canDeleteDispatch ? `<button type="button" class="btn btn-sm btn-outline-danger me-1" onclick="deleteHistoryDispatch(${d.id}, ${d.dispatch_qty_trucks || 1}, '${escapeHtml(d.status || 'active')}')" title="Delete dispatch (admin only)"><i class="bi bi-trash"></i></button>` : ''}
-            <a href="/orders/${d.order_id}" class="btn btn-sm btn-outline-primary" title="View order"><i class="bi bi-eye"></i></a>
+            <a href="/orders/${d.order_id}" class="btn btn-sm btn-outline-primary me-1" aria-label="View order" title="View order"><i class="bi bi-eye"></i></a>
+            ${isActive ? `<button type="button" class="btn btn-sm btn-outline-secondary me-1" onclick="openRejectTransferModal(${d.id})" aria-label="Reject or transfer" title="Reject or transfer"><i class="bi bi-arrow-left-right"></i></button>` : ''}
+            ${canDeleteDispatch ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteHistoryDispatch(${d.id}, ${d.dispatch_qty_trucks || 1}, '${escapeHtml(d.status || 'active')}')" aria-label="Delete dispatch" title="Delete dispatch (admin only)"><i class="bi bi-trash"></i></button>` : ''}
         </td>` : '';
         return `<tr class="${!isActive ? 'table-secondary' : ''}">
             <td>${formatDate(d.dispatch_date)}</td>
@@ -352,8 +413,8 @@ async function openRejectTransferModal(dispatchId) {
     document.getElementById('rejectReason').value = '';
     document.getElementById('issueCreditNote').checked = true;
     document.getElementById('creditNoteNo').value = '';
-    document.getElementById('creditNoteDate').value = new Date().toISOString().slice(0, 10);
-    document.getElementById('transferDate').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('creditNoteDate').value = historyToday();
+    document.getElementById('transferDate').value = historyToday();
     document.getElementById('newInvoiceNo').value = '';
     const invoiceFile = document.getElementById('transferInvoiceFile');
     if (invoiceFile) invoiceFile.value = '';
@@ -460,16 +521,14 @@ document.getElementById('rejectTransferForm').addEventListener('submit', async f
 <?php endif; ?>
 
 document.addEventListener('DOMContentLoaded', function() {
-    if (filterOrderId) {
-        const subtitle = document.getElementById('historySubtitle');
-        if (subtitle) {
-            subtitle.textContent = `Filtered to order #${filterOrderId}. Clear filter: `;
-            const link = document.createElement('a');
-            link.href = '/dispatch/history';
-            link.textContent = 'show all dispatches';
-            subtitle.appendChild(link);
-        }
-    }
+    const start = historyQuery.get('start_date');
+    const end = historyQuery.get('end_date');
+    const status = historyQuery.get('status');
+    if (start) document.getElementById('filterStartDate').value = start;
+    if (end) document.getElementById('filterEndDate').value = end;
+    if (status) document.getElementById('filterStatus').value = status;
+    if (filterOrderNo) document.getElementById('filterOrderNo').value = filterOrderNo;
+    updateHistoryFilterBanner();
     loadDispatchHistory();
 });
 </script>

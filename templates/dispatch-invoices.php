@@ -1,29 +1,21 @@
 <?php require __DIR__ . '/partials/dispatch-nav.php'; ?>
 
-<div class="page-header">
+<div class="page-header mb-3">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-list-ul me-2"></i>All Busy Invoices
+                <i class="bi bi-list-ul me-2" aria-hidden="true"></i>All invoices
             </h1>
-            <p class="page-subtitle">
-                Individual invoice list for the active company
-                <?php if (!empty($active_company['name'])): ?>
-                — <span class="badge bg-primary"><?= htmlspecialchars($active_company['name']) ?></span>
-                <?php endif; ?>
+            <p class="page-subtitle text-break">
+                <strong><?= htmlspecialchars($active_company['name'] ?? 'All companies', ENT_QUOTES, 'UTF-8') ?></strong>
+                · Find a Busy invoice and see which order it belongs to. Unlinked invoices can be mapped here or on Today's Busy.
             </p>
         </div>
-        <div class="d-flex gap-2">
-            <a href="/dispatch" class="btn btn-primary">
-                <i class="bi bi-plus-circle me-1"></i> Upload new file
-            </a>
-            <a href="/dispatch/daily" class="btn btn-outline-secondary">
-                <i class="bi bi-calendar3 me-1"></i> Daily ledger
-            </a>
-            <a href="/dispatch/uploads" class="btn btn-outline-info">
-                <i class="bi bi-cloud-upload me-1"></i> Upload history
-            </a>
-        </div>
+        <?php if (in_array($user['role'] ?? '', ['admin', 'dispatch', 'order_processing'], true)): ?>
+        <a href="/dispatch#busyUploadModal" class="btn btn-primary">
+            <i class="bi bi-upload me-1" aria-hidden="true"></i> Upload Busy invoice
+        </a>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -101,8 +93,8 @@
                 </tbody>
             </table>
         </div>
-        <nav>
-            <ul class="pagination justify-content-center" id="pagination"></ul>
+        <nav aria-label="Invoice pages">
+            <ul class="pagination justify-content-center flex-wrap" id="pagination"></ul>
         </nav>
     </div>
 </div>
@@ -123,7 +115,7 @@ function statusBadge(status) {
         error: 'danger',
     };
     const cls = map[status] || 'secondary';
-    return `<span class="badge bg-${cls}">${escapeHtml(status || '—')}</span>`;
+    return `<span class="badge text-bg-${cls}">${escapeHtml(status || '—')}</span>`;
 }
 
 function formatMappingCell(row) {
@@ -131,16 +123,18 @@ function formatMappingCell(row) {
         return `<a href="/orders/${row.order_id}"><strong>${escapeHtml(row.order_no || ('#' + row.order_id))}</strong></a>`;
     }
     if (row.mapping_status === 'error') {
-        return `<span class="badge bg-danger">Import error</span>`;
+        return `<span class="badge bg-danger">Import error</span>
+            <div class="mt-1"><button type="button" class="btn btn-sm btn-outline-primary" onclick="openManualMap(${Number(row.id)}, () => loadInvoices(invoicePage))">Map</button></div>`;
     }
-    return `<span class="badge bg-warning text-dark">Unmapped</span>`;
+    return `<span class="badge bg-warning text-dark">Unmapped</span>
+        <div class="mt-1"><button type="button" class="btn btn-sm btn-outline-primary" onclick="openManualMap(${Number(row.id)}, () => loadInvoices(invoicePage))">Map</button></div>`;
 }
 
 function formatUploadCell(row) {
     if (row.upload_id) {
         return `<a href="/dispatch/uploads" class="small text-muted">Upload #${row.upload_id}</a>`;
     }
-    return `<span class="small text-muted">Legacy</span>`;
+    return `<span class="small text-muted">Older record</span>`;
 }
 
 async function loadInvoices(page = 0) {
@@ -150,7 +144,9 @@ async function loadInvoices(page = 0) {
     const mapping = document.getElementById('filterMapping').value;
     const search = document.getElementById('filterSearch').value.trim();
     const tbody = document.querySelector('#invoicesTable tbody');
-    tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted p-4">Loading…</td></tr>';
+    document.getElementById('pagination').innerHTML = '';
+    document.getElementById('invoicesSummary').textContent = '—';
+    tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted p-4"><span role="status">Loading…</span></td></tr>';
     showError('');
 
     try {
@@ -196,8 +192,9 @@ async function loadInvoices(page = 0) {
 
         renderPagination(pagination);
     } catch (error) {
-        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-danger p-4">${escapeHtml(error.message || 'Failed to load')}</td></tr>`;
-        document.getElementById('invoicesSummary').textContent = '—';
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center p-4">
+            <button type="button" class="btn btn-outline-primary" onclick="loadInvoices(${page})">Retry</button>
+        </td></tr>`;
         showError(error.message || 'Failed to load invoices');
     }
 }
@@ -240,3 +237,4 @@ document.addEventListener('DOMContentLoaded', () => {
     loadInvoices(0);
 });
 </script>
+<?php include __DIR__ . '/partials/busy-invoice-map.php'; ?>

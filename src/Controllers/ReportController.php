@@ -39,11 +39,13 @@ class ReportController
         
         try {
             $data = $this->reportService->getPartywiseReport($filters);
-            $total = $this->reportService->getPartywiseReportCount($filters);
+            $totals = $this->reportService->getPartywiseReportTotals($filters);
+            $total = $totals['order_count'];
             
             echo json_encode([
                 'success' => true,
                 'data' => $data,
+                'totals' => $totals,
                 'pagination' => [
                     'total' => $total,
                     'limit' => $filters['limit'],

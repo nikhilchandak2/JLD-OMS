@@ -1,16 +1,11 @@
 <!-- TDS — Accounts: Busy outward vouchers classified by Price slab + Material Centre -->
+<?php include __DIR__ . '/../partials/accounts-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
         <div>
-            <nav aria-label="breadcrumb">
-                <ol class="breadcrumb mb-0">
-                    <li class="breadcrumb-item"><a href="/admin/parties">Administration</a></li>
-                    <li class="breadcrumb-item active">TDS</li>
-                </ol>
-            </nav>
-            <h1 class="page-title mt-2"><i class="bi bi-calculator me-2"></i>TDS</h1>
+            <h1 class="page-title"><i class="bi bi-calculator me-2"></i>TDS</h1>
             <p class="page-subtitle mb-0">
-                Upload Busy <em>List of Supply Outward Vouchers</em> and sort by Price slabs per Material Centre.
+                Upload Busy <em>List of Supply Outward Vouchers</em> and sort by Price slabs per Material Centre. Uploads are group-wide; the header company does not filter this list.
             </p>
         </div>
         <div class="d-flex gap-2 flex-wrap">

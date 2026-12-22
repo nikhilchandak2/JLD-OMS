@@ -100,6 +100,23 @@ $incremental = [
     'payroll_establishments' => '057_payroll.sql',
     'crm_tech_intakes' => '058_crm_tech_intake.sql',
 ];
+$dealIdCol = $pdo->query(
+    "SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'deal_id'"
+)->fetch();
+if ((int)($dealIdCol['c'] ?? 0) === 0) {
+    $applySqlFile($pdo, $migrationsDir . '/059_orders_deal_id.sql');
+}
+$attendanceTable = $pdo->query("SHOW TABLES LIKE 'payroll_attendance'")->fetch();
+if ($attendanceTable === false) {
+    $applySqlFile($pdo, $migrationsDir . '/060_payroll_attendance.sql');
+}
+$handoffGate = $pdo->query(
+    "SELECT is_active FROM crm_stage_exit_criteria WHERE field_key = 'handoff_packet_transferred' LIMIT 1"
+)->fetch();
+if ($handoffGate !== false && (int)($handoffGate['is_active'] ?? 1) === 1) {
+    $applySqlFile($pdo, $migrationsDir . '/061_retire_handoff_packet_gate.sql');
+}
 foreach ($incremental as $marker => $file) {
     $missing = $pdo->query("SHOW TABLES LIKE '{$marker}'")->fetch() === false;
     if (!$missing && $marker === 'credit_policy_tiers') {

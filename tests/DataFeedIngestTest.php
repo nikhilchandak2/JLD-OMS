@@ -32,6 +32,19 @@ class DataFeedIngestTest extends DataFeedTestCase
         $this->assertSame('completed', $promoted['run']['status']);
         $this->assertNotNull($promoted['run']['as_of']);
         $this->assertSame(1, $this->liveLedgerCount());
+
+        $this->ingest->promote((int)$result['run']['id'], $this->admin);
+        $audit = $this->database->fetchAll(
+            "SELECT old_values, new_values FROM audit_logs
+             WHERE table_name = 'data_feed_runs' AND record_id = ? AND action = 'UPDATE'",
+            [$result['run']['id']]
+        );
+        self::assertCount(1, $audit);
+        self::assertSame('validated', json_decode($audit[0]['old_values'], true)['status']);
+        $change = json_decode($audit[0]['new_values'], true);
+        self::assertSame('promote', $change['operation']);
+        self::assertSame('completed', $change['status']);
+        self::assertSame(1, $change['rows']);
     }
 
     public function testExcelUploadIsAccepted(): void

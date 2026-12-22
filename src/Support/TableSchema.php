@@ -7,7 +7,7 @@ use App\Core\Database;
 /** Cached INFORMATION_SCHEMA lookups so lagging live DBs can skip missing columns. */
 class TableSchema
 {
-    /** @var array<string,bool> */
+    /** @var array<string,array<string,true>> Request-local column names by table. */
     private static array $columns = [];
     /** @var array<string,bool> */
     private static array $tables = [];
@@ -30,21 +30,16 @@ class TableSchema
 
     public static function hasColumn(string $table, string $column): bool
     {
-        $key = $table . '.' . $column;
-        if (!array_key_exists($key, self::$columns)) {
-            if (!self::hasTable($table)) {
-                self::$columns[$key] = false;
-            } else {
-                $row = (new Database())->fetch(
-                    "SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS
-                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
-                    [$table, $column]
-                );
-                self::$columns[$key] = ((int)($row['c'] ?? 0)) > 0;
-            }
+        if (!isset(self::$columns[$table])) {
+            $rows = (new Database())->fetchAll(
+                "SELECT COLUMN_NAME AS col FROM INFORMATION_SCHEMA.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
+                [$table]
+            );
+            self::$columns[$table] = array_fill_keys(array_map('strtolower', array_column($rows, 'col')), true);
+            self::$tables[$table] = $rows !== [];
         }
-
-        return self::$columns[$key];
+        return isset(self::$columns[$table][strtolower($column)]);
     }
 
     public static function hasIndex(string $table, string $index): bool

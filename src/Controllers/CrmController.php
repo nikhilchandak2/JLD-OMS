@@ -36,7 +36,9 @@ class CrmController
             $pdo = $db->getConnection();
             $activitiesToday = 0;
             if (TableSchema::hasTable('crm_activities')) {
-                $stmt = $pdo->query("SELECT COUNT(*) FROM crm_activities WHERE DATE(activity_date) = CURDATE()");
+                $today = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM crm_activities WHERE DATE(activity_date) = ?");
+                $stmt->execute([$today]);
                 $activitiesToday = (int)$stmt->fetchColumn();
             }
             echo json_encode([
@@ -66,10 +68,21 @@ class CrmController
         if (!$this->requireCrmAccess()) return;
         try {
             $pdo = (new Database())->getConnection();
-            $stmt = $pdo->query("SELECT id, name FROM users ORDER BY name");
+            $active = TableSchema::hasColumn('users', 'is_active') ? ' WHERE u.is_active = 1' : '';
+            $stmt = $pdo->query(
+                "SELECT u.id, u.name, r.name AS role
+                 FROM users u
+                 JOIN roles r ON r.id = u.role_id
+                 {$active}
+                 ORDER BY u.name"
+            );
             $list = [];
             while ($row = $stmt->fetch(\PDO::FETCH_ASSOC)) {
-                $list[] = ['id' => (int)$row['id'], 'name' => $row['name'] ?? ''];
+                $list[] = [
+                    'id' => (int)$row['id'],
+                    'name' => $row['name'] ?? '',
+                    'role' => $row['role'] ?? '',
+                ];
             }
             echo json_encode(['success' => true, 'data' => $list]);
         } catch (\Exception $e) {

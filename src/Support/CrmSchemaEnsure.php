@@ -8,7 +8,7 @@ use Throwable;
 /**
  * Idempotent ADD COLUMN / ADD INDEX for a live DB that never finished numbered
  * migrations. After clauses are omitted so a missing neighbour column cannot
- * abort the ALTER. Applied on every request so OMS and CRM share the same heal.
+ * abort the ALTER. Run during deployment, not while serving pages or APIs.
  */
 class CrmSchemaEnsure
 {
@@ -102,6 +102,7 @@ class CrmSchemaEnsure
             ['orders', 'order_weight_tons', 'DECIMAL(12,3) NULL'],
             ['orders', 'bill_to_other_party', 'TINYINT(1) NOT NULL DEFAULT 0'],
             ['orders', 'billing_party_id', 'INT NULL'],
+            ['orders', 'deal_id', 'INT NULL'],
             ['dispatches', 'status', "VARCHAR(20) NOT NULL DEFAULT 'active'"],
             ['dispatches', 'rejection_reason', 'TEXT NULL'],
             ['dispatches', 'transferred_to_dispatch_id', 'INT NULL'],
@@ -1254,6 +1255,7 @@ class CrmSchemaEnsure
         return [
             ['orders', 'idx_orders_party_date', 'INDEX idx_orders_party_date (party_id, order_date)'],
             ['orders', 'idx_orders_scheduled_dispatch_date', 'INDEX idx_orders_scheduled_dispatch_date (scheduled_dispatch_date)'],
+            ['orders', 'idx_orders_deal_id', 'INDEX idx_orders_deal_id (deal_id)'],
             ['crm_visits', 'idx_visits_party_date', 'INDEX idx_visits_party_date (party_id, visit_date)'],
             ['crm_visits', 'idx_visits_overdue', 'INDEX idx_visits_overdue (visited_by_user_id, next_planned_touchpoint)'],
             ['crm_visits', 'idx_visits_touchpoint', 'INDEX idx_visits_touchpoint (next_planned_touchpoint)'],
@@ -1370,10 +1372,23 @@ class CrmSchemaEnsure
                           (5, 'quote_validity_until', 1, 'Quote validity date', NULL, 30),
                           (5, 'proposed_terms', 1, 'Proposed commercial terms', NULL, 40),
                           (6, 'final_terms_agreed', 1, 'Final terms agreed', NULL, 10),
-                          (6, 'credit_gate_cleared', 0, 'Credit gate cleared', 'Seam for TASK 3 - not enforced yet', 20),
+                          (6, 'credit_gate_cleared', 1, 'Credit gate cleared', 'Cleared automatically within limit. Over-limit orders wait for Director approval before dispatch.', 20),
                           (6, 'handoff_packet_transferred', 1, 'Handoff packet transferred to Dispatch', 'A valid Sales to Dispatch packet must exist before Dispatch sees the order.', 30)"
                     );
                 }
+                $pdo->exec(
+                    "UPDATE crm_stage_exit_criteria
+                     SET is_mandatory = 1,
+                         help_text = 'Cleared automatically within limit. Over-limit orders wait for Director approval before dispatch.'
+                     WHERE field_key = 'credit_gate_cleared'"
+                );
+                $pdo->exec(
+                    "UPDATE crm_stage_exit_criteria
+                     SET is_mandatory = 0,
+                         is_active = 0,
+                         help_text = 'Retired. Orders and dispatch no longer use handover packets.'
+                     WHERE field_key = 'handoff_packet_transferred' AND is_active = 1"
+                );
             } catch (Throwable $e) {
                 error_log('CrmSchemaEnsure seed exit criteria: ' . $e->getMessage());
             }

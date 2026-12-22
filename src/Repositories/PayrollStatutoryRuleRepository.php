@@ -65,6 +65,41 @@ class PayrollStatutoryRuleRepository
 
     /**
      * @param array<string,mixed> $data
+     * @return array<string,mixed>
+     */
+    public function create(array $data): array
+    {
+        $this->database->execute(
+            'INSERT INTO payroll_statutory_rules (rule_key, label, effective_from, effective_to, payload, notes)
+             VALUES (?, ?, ?, ?, ?, ?)',
+            [
+                (string)$data['rule_key'],
+                (string)$data['label'],
+                (string)$data['effective_from'],
+                $this->nullableDate($data['effective_to'] ?? null),
+                json_encode($data['payload'], JSON_UNESCAPED_UNICODE),
+                $data['notes'] ?? null,
+            ]
+        );
+        $row = $this->findById((int)$this->database->lastInsertId());
+        if (!$row) {
+            throw new \RuntimeException('Statutory rule could not be saved.');
+        }
+        return $row;
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function listByKey(string $ruleKey): array
+    {
+        $rows = $this->database->fetchAll(
+            'SELECT * FROM payroll_statutory_rules WHERE rule_key = ? ORDER BY effective_from ASC',
+            [$ruleKey]
+        );
+        return array_map([$this, 'decode'], $rows);
+    }
+
+    /**
+     * @param array<string,mixed> $data
      */
     public function update(int $id, array $data): ?array
     {

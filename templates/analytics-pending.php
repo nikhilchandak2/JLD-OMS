@@ -1,14 +1,14 @@
-<!-- Page Header -->
+<?php include __DIR__ . '/partials/reports-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-hourglass-split me-2"></i>Pending Orders Analytics
+                <i class="bi bi-hourglass-split me-2"></i>Pending orders
             </h1>
-            <p class="page-subtitle">Analysis of orders that require attention</p>
+            <p class="page-subtitle">Pending and partial orders for the company selected in the header. Apply keeps the cards and the list on the same filters.</p>
         </div>
-        <a href="/dashboard" class="btn btn-outline-primary">
-            <i class="bi bi-arrow-left me-1"></i> Back to Dashboard
+        <a href="/orders?status=pending,partial" class="btn btn-outline-primary">
+            <i class="bi bi-list-ul me-1"></i> All open orders
         </a>
     </div>
 </div>
@@ -33,13 +33,7 @@
     </div>
     <div class="card-body">
         <div class="row g-3">
-            <div class="col-md-3">
-                <label for="filterCompany" class="form-label">Company</label>
-                <select class="form-select" id="filterCompany">
-                    <option value="">All Companies</option>
-                </select>
-            </div>
-            <div class="col-md-3">
+            <div class="col-md-4">
                 <label for="filterPriority" class="form-label">Priority</label>
                 <select class="form-select" id="filterPriority">
                     <option value="">All Priorities</option>
@@ -47,17 +41,17 @@
                     <option value="normal">Normal</option>
                 </select>
             </div>
-            <div class="col-md-3">
+            <div class="col-md-4">
                 <label for="filterAge" class="form-label">Order Age</label>
                 <select class="form-select" id="filterAge">
                     <option value="">All Ages</option>
                     <option value="today">Today</option>
-                    <option value="week">This Week</option>
-                    <option value="month">This Month</option>
+                    <option value="week">Up to 7 days old</option>
+                    <option value="month">Up to 30 days old</option>
                     <option value="old">Older than 30 days</option>
                 </select>
             </div>
-            <div class="col-md-3 d-flex align-items-end">
+            <div class="col-md-4 d-flex align-items-end">
                 <button class="btn btn-primary w-100" onclick="loadAnalytics()">
                     <i class="bi bi-search me-1"></i> Apply Filters
                 </button>
@@ -139,73 +133,47 @@
 </div>
 
 <script>
-let currentPage = 1;
+const pageSize = 50;
+let appliedFilters = new URLSearchParams();
+let requestId = 0;
 let priorityChart = null;
 let companyChart = null;
 
-async function loadAnalytics() {
+function loadAnalytics() {
+    appliedFilters = new URLSearchParams({
+        priority: document.getElementById('filterPriority').value,
+        age: document.getElementById('filterAge').value
+    });
+    changePage(1);
+}
+
+async function changePage(page) {
+    const request = ++requestId;
     const loading = document.getElementById('loading');
     loading.style.display = 'block';
+    showError('');
     
     try {
-        const company = document.getElementById('filterCompany').value;
-        const priority = document.getElementById('filterPriority').value;
-        const age = document.getElementById('filterAge').value;
-        
-        // Build query parameters
-        const params = new URLSearchParams({
-            status: 'pending,partial',
-            limit: 50,
-            offset: (currentPage - 1) * 50
-        });
-        
-        if (company) params.append('company_id', company);
-        if (priority) params.append('priority', priority);
-        
-        // Add age filter logic
-        if (age) {
-            const today = new Date();
-            let startDate, endDate;
-            
-            switch(age) {
-                case 'today':
-                    startDate = endDate = today.toISOString().split('T')[0];
-                    break;
-                case 'week':
-                    startDate = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-                    endDate = today.toISOString().split('T')[0];
-                    break;
-                case 'month':
-                    startDate = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-                    endDate = today.toISOString().split('T')[0];
-                    break;
-                case 'old':
-                    endDate = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-                    startDate = '2020-01-01';
-                    break;
-            }
-            
-            if (startDate) params.append('start_date', startDate);
-            if (endDate) params.append('end_date', endDate);
-        }
-        
-        // Load pending orders data
-        const ordersResponse = await apiCall(`/api/orders?${params.toString()}`);
-        
-        // Load analytics data
-        const analyticsResponse = await apiCall(`/api/analytics/pending`);
-        
-        // Update UI
+        const params = new URLSearchParams(appliedFilters);
+        params.set('status', 'pending,partial');
+        params.set('limit', pageSize);
+        params.set('offset', (page - 1) * pageSize);
+        const [ordersResponse, analyticsResponse] = await Promise.all([
+            apiCall(`/api/orders?${params}`),
+            apiCall(`/api/analytics/pending?${appliedFilters}`)
+        ]);
+        if (request !== requestId) return;
+
         updatePendingSummary(analyticsResponse.data.summary);
-        updatePendingTable(ordersResponse.data);
+        updatePendingTable(ordersResponse.data, analyticsResponse.data.summary.as_of_date);
         updatePagination(ordersResponse.pagination);
         updateCharts(analyticsResponse.data);
         updateUrgentAlert(analyticsResponse.data.urgent_orders);
         
     } catch (error) {
-        showError(error.message);
+        if (request === requestId) showError(error.message);
     } finally {
-        loading.style.display = 'none';
+        if (request === requestId) loading.style.display = 'none';
     }
 }
 
@@ -247,7 +215,7 @@ function updatePendingSummary(summary) {
     `;
 }
 
-function updatePendingTable(orders) {
+function updatePendingTable(orders, asOfDate) {
     const tbody = document.querySelector('#pendingTable tbody');
     
     if (orders.length === 0) {
@@ -255,10 +223,9 @@ function updatePendingTable(orders) {
         return;
     }
     
+    const today = Date.parse(asOfDate);
     const rows = orders.map(order => {
-        const orderDate = new Date(order.order_date);
-        const today = new Date();
-        const ageInDays = Math.floor((today - orderDate) / (1000 * 60 * 60 * 24));
+        const ageInDays = (today - Date.parse(order.order_date)) / 86400000;
         
         let ageClass = '';
         if (ageInDays > 30) ageClass = 'text-danger';
@@ -281,13 +248,8 @@ function updatePendingTable(orders) {
                 <td>${formatPriority(order.priority)}</td>
                 <td>
                     <a href="/orders/${order.id}" class="btn btn-sm btn-outline-primary">
-                        <i class="bi bi-eye"></i> View
+                        <i class="bi bi-eye"></i> View order
                     </a>
-                    ${order.status !== 'completed' ? `
-                        <button class="btn btn-sm btn-outline-success ms-1" onclick="createDispatch(${order.id})">
-                            <i class="bi bi-truck"></i> Dispatch
-                        </button>
-                    ` : ''}
                 </td>
             </tr>
         `;
@@ -309,7 +271,7 @@ function updateCharts(data) {
             labels: data.priority_breakdown.map(item => item.priority.charAt(0).toUpperCase() + item.priority.slice(1)),
             datasets: [{
                 data: data.priority_breakdown.map(item => item.count),
-                backgroundColor: ['#ed1d25', '#6c757d']
+                backgroundColor: data.priority_breakdown.map(item => item.priority === 'urgent' ? '#ed1d25' : '#6c757d')
             }]
         },
         options: {
@@ -364,8 +326,7 @@ function updateUrgentAlert(urgentOrders) {
                 <small class="text-muted d-block">${order.pending_trucks} trucks pending</small>
             </div>
             <div>
-                <a href="/orders/${order.id}" class="btn btn-sm btn-outline-light me-2">View</a>
-                <button class="btn btn-sm btn-light" onclick="createDispatch(${order.id})">Dispatch Now</button>
+                <a href="/orders/${order.id}" class="btn btn-sm btn-light">View order</a>
             </div>
         </div>
     `).join('');
@@ -373,69 +334,24 @@ function updateUrgentAlert(urgentOrders) {
     listContainer.innerHTML = urgentList;
 }
 
-function updatePagination(pagination) {
+function updatePagination({total, limit, offset}) {
     const paginationContainer = document.getElementById('pagination');
-    
-    if (pagination.total_pages <= 1) {
+    const totalPages = Math.ceil(total / limit);
+    const page = Math.floor(offset / limit) + 1;
+
+    if (totalPages <= 1) {
         paginationContainer.innerHTML = '';
         return;
     }
-    
-    let paginationHTML = '';
-    
-    // Previous button
-    if (pagination.current_page > 1) {
-        paginationHTML += `<li class="page-item"><a class="page-link" href="#" onclick="changePage(${pagination.current_page - 1})">Previous</a></li>`;
-    }
-    
-    // Page numbers
-    for (let i = 1; i <= pagination.total_pages; i++) {
-        if (i === pagination.current_page) {
-            paginationHTML += `<li class="page-item active"><span class="page-link">${i}</span></li>`;
-        } else {
-            paginationHTML += `<li class="page-item"><a class="page-link" href="#" onclick="changePage(${i})">${i}</a></li>`;
-        }
-    }
-    
-    // Next button
-    if (pagination.current_page < pagination.total_pages) {
-        paginationHTML += `<li class="page-item"><a class="page-link" href="#" onclick="changePage(${pagination.current_page + 1})">Next</a></li>`;
-    }
-    
-    paginationContainer.innerHTML = paginationHTML;
+
+    paginationContainer.innerHTML = `
+        <li class="page-item"><button class="page-link" onclick="changePage(${page - 1})" ${page === 1 ? 'disabled' : ''}>Previous</button></li>
+        <li class="page-item"><span class="page-link">Page ${page} of ${totalPages}</span></li>
+        <li class="page-item"><button class="page-link" onclick="changePage(${page + 1})" ${page >= totalPages ? 'disabled' : ''}>Next</button></li>
+    `;
 }
 
-function changePage(page) {
-    currentPage = page;
-    loadAnalytics();
-}
-
-function createDispatch(orderId) {
-    // Redirect to dispatch creation
-    window.location.href = `/orders/${orderId}#dispatch`;
-}
-
-// Load companies for filter
-async function loadCompanies() {
-    try {
-        const response = await apiCall('/api/companies');
-        const select = document.getElementById('filterCompany');
-        
-        const options = response.data.map(company => 
-            `<option value="${company.id}">${company.name}</option>`
-        ).join('');
-        
-        select.innerHTML = '<option value="">All Companies</option>' + options;
-    } catch (error) {
-        console.error('Error loading companies:', error);
-    }
-}
-
-// Initialize page
-document.addEventListener('DOMContentLoaded', function() {
-    loadCompanies();
-    loadAnalytics();
-});
+document.addEventListener('DOMContentLoaded', loadAnalytics);
 </script>
 
 

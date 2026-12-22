@@ -1,10 +1,11 @@
+<?php include __DIR__ . '/partials/fleet-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-database me-2"></i>WheelsEye Pulled Data
+                <i class="bi bi-database me-2"></i>WheelsEye pulled data
             </h1>
-            <p class="page-subtitle">All pulled tracking payload rows stored in database (newest first).</p>
+            <p class="page-subtitle">Stored tracking rows from WheelsEye, newest first. Use this to check what the last pull saved.</p>
         </div>
         <div class="d-flex gap-2">
             <a class="btn btn-outline-secondary" href="/tracking">

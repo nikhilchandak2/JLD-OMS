@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Services\AuthService;
 use App\Core\Database;
 use App\Repositories\VehicleRepository;
+use App\Support\FleetAccess;
 
 class TripController
 {
@@ -27,10 +28,7 @@ class TripController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -146,10 +144,7 @@ class TripController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -206,10 +201,7 @@ class TripController
     {
         header('Content-Type: application/json');
 
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
 
@@ -261,10 +253,7 @@ class TripController
     {
         header('Content-Type: application/json');
         
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
         
@@ -312,10 +301,7 @@ class TripController
     {
         header('Content-Type: application/json');
 
-        $user = $this->authService->getCurrentUser();
-        if (!$user) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Unauthorized']);
+        if (!FleetAccess::require($this->authService)) {
             return;
         }
 

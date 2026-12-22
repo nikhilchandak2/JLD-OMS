@@ -1,11 +1,12 @@
+<?php include __DIR__ . '/partials/fleet-nav.php'; ?>
 <!-- Page Header -->
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-fuel-pump me-2"></i>Fuel Management
+                <i class="bi bi-fuel-pump me-2"></i>Fuel management
             </h1>
-            <p class="page-subtitle mb-0">Multi-machine monthly reports for Kobelco, JCB &amp; Dumpers</p>
+            <p class="page-subtitle mb-0">Monthly fuel reports for Kobelco, JCB, and dumpers. Re-uploading the same dates updates the existing figures.</p>
         </div>
         <button type="button" class="btn btn-outline-secondary" id="btnBackCategories" style="display:none;" onclick="showCategories()">
             <i class="bi bi-arrow-left me-1"></i> All categories
@@ -14,7 +15,7 @@
 </div>
 
 <div id="error-container" class="error-message"></div>
-<div id="success-container" class="error-message"></div>
+<div id="success-container" class="success-message"></div>
 
 <!-- Category buttons -->
 <div id="categoryView">

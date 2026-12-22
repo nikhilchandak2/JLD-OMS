@@ -97,6 +97,13 @@ class AccountContextService
 
         $snapshot = [
             'party_id' => $partyId,
+            'contact_meta' => [
+                'influence_levels' => $this->config['influence_levels'],
+                'relationship_strengths' => $this->config['relationship_strengths'],
+                'preferred_channels' => $this->config['preferred_channels'],
+                'issue_types' => $this->config['issue_types'],
+                'default_resolution_window_days' => $this->config['default_resolution_window_days'],
+            ],
             'contacts' => [
                 'count' => count($contactItems),
                 'documented_count' => $documentedContacts,

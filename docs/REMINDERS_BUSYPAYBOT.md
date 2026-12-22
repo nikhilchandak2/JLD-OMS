@@ -1,58 +1,58 @@
-# Payment Reminders – BusyPayBot integration
+# Payment Reminders on OMS
 
-The **Reminders** page (Admin / Accounts) lets you upload a **bills/receivables CSV** and run your existing BusyPayBot script so email and WhatsApp reminders are sent from the app.
+Accounts / Admin open **Accounts → Reminders**, upload the Busy Bills Receivable CSV, and click **Run reminders**. OMS then:
 
-**Two companies:** BusyPayBot has two company folders — **JLD Minerals Private Limited** and **Jaichand Lal Daga**. Both `main.py` scripts now accept an optional CSV path. Configure one or both in `.env`; if both are set, the Reminders page shows a **Company** dropdown.
+1. Saves the uploaded CSV
+2. Runs that company’s BusyPayBot on the OMS server
+3. Sends email and WhatsApp using the saved contacts and config
+4. Shows live output
+5. Lets the accountant download the delivery report PDF
 
-## 1. BusyPayBot change (already done)
+The accountant PC does not need to stay open, and the offline runner is no longer required.
 
-In both `C:\BusyPayBot\JLD Minerals Private Limited\main.py` and `C:\BusyPayBot\Jaichand Lal Daga\main.py`, the script accepts an **optional CSV path** as the first argument:
+## Server requirements
 
-- **When called from the app:** `python main.py "C:\path\to\uploaded.csv"`  
-  It uses that file as the receivables export and still uses `config.json` and `master_contacts.csv` from the BusyPayBot folder.
+On the machine that hosts OMS (`oms.jldminerals.com`):
 
-- **When run manually** (no argument): Behaviour is unchanged; it looks for a CSV in the current folder as before.
+1. Python 3 and packages from each company `requirements.txt`
+2. Company folders present:
+   - `BusyPayBot/JLD Minerals Private Limited/`
+   - `BusyPayBot/Jaichand Lal Daga/`
+3. Each folder must contain:
+   - `main.py` and the other bot scripts
+   - `config.json` (email, Twilio, AWS) — copied onto the server, not stored in git
+   - `master_contacts.csv` — copied onto the server, not stored in git
+   - `reminder_history.json` — copied from the last successful run so OMS does not resend too soon
+   - `company.txt` and `company_configs/`
+4. PHP CLI must be allowed to start Python (`proc_open`)
+5. After deploy, run:
 
-## 2. App configuration
-
-In your Order Processing app `.env`:
-
-**Option A – Both companies (dropdown on Reminders page):**
-
-```env
-REMINDERS_SCRIPT_JLD_MINERALS=C:/BusyPayBot/JLD Minerals Private Limited/main.py
-REMINDERS_SCRIPT_JAICHAND=C:/BusyPayBot/Jaichand Lal Daga/main.py
-PYTHON_PATH=python
+```bash
+bash scripts/setup_reminders_server.sh
 ```
 
-**Option B – Single company (or fallback):**
+6. Cron fallback if a job stays queued:
 
-```env
-REMINDERS_SCRIPT=C:/BusyPayBot/JLD Minerals Private Limited/main.py
-PYTHON_PATH=python
+```cron
+* * * * * php /var/www/oms/scripts/process_pending_reminders.php
 ```
 
-Use forward slashes or escaped backslashes. If both `REMINDERS_SCRIPT_JLD_MINERALS` and `REMINDERS_SCRIPT_JAICHAND` are set, the Reminders page shows a **Company** selector; the selected company’s script is run with the uploaded CSV.
+Check setup:
 
-## 3. CSV format
+```bash
+php scripts/check_reminders_setup.php
+```
 
-Upload a **Busy Bills Receivable export** in the same format as your existing `BillsReceivable.csv`:
+## Accountant flow
 
-- Header rows (company name, “Bills Receivable”, date range, etc.)
-- A row with columns: **Account**, Dated, Type, **Ref. No.**, Ref. Amt., **Due Amt.**, Due Date, Due Days
-- One or more data rows per account (Account can be blank on continuation rows)
-- “Total” rows per account are skipped by the reader
+1. Export receivables from Busy as CSV
+2. Open OMS → Reminders
+3. Choose company if asked
+4. If contacts changed, upload `master_contacts.csv` and click **Save contacts**
+5. Upload the receivables CSV and click **Run reminders**
+6. Wait until status is Completed
+7. Download the delivery report
 
-BusyPayBot matches **Account** to **master_contacts.csv** (customer_name) to get email and mobile, then sends reminders according to your existing logic (credit period, reminder interval, history).
+## CSV format
 
-## 4. Flow
-
-1. Accounts (or Admin) open **Administration → Reminders**.
-2. They choose the Busy receivables CSV and click **Upload CSV and send reminders**.
-3. The app saves the file temporarily and runs:  
-   `python "C:\BusyPayBot\JLD Minerals Private Limited\main.py" "C:\temp\reminders_xxx.csv"`
-4. Working directory is the BusyPayBot folder, so `config.json` and `master_contacts.csv` are used.
-5. BusyPayBot loads the uploaded CSV, matches contacts, and sends email + WhatsApp as it does when run manually.
-6. Script output is shown on the Reminders page.
-
-No change is required to your email/WhatsApp or PDF logic; only the receivables file is passed in from the app.
+Same Busy Bills Receivable export used before. BusyPayBot matches **Account** to `master_contacts.csv`.

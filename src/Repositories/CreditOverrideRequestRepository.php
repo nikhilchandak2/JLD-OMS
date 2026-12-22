@@ -7,6 +7,8 @@ use App\Support\TableSchema;
 
 class CreditOverrideRequestRepository
 {
+    private const OPEN_REQUEST = "r.status IN ('pending', 'call_requested')";
+
     private Database $database;
 
     public function __construct()
@@ -195,6 +197,21 @@ class CreditOverrideRequestRepository
         );
     }
 
+    /** The director's approval page presents only tiers 2 and 3, across companies. */
+    public function countOpenApprovals(): ?int
+    {
+        if (!TableSchema::hasColumn('credit_override_requests', 'status')
+            || !TableSchema::hasColumn('credit_override_requests', 'tier')) {
+            return null;
+        }
+        return (int)$this->database->fetch(
+            'SELECT COUNT(*) AS total FROM credit_override_requests r
+             JOIN parties p ON p.id = r.party_id
+             JOIN companies c ON c.id = r.company_id
+             WHERE r.tier IN (2, 3) AND ' . self::OPEN_REQUEST
+        )['total'];
+    }
+
     public function listQueue(array $filters = []): array
     {
         if (!TableSchema::hasTable('credit_override_requests')) {
@@ -236,7 +253,7 @@ class CreditOverrideRequestRepository
             $params[] = (int)$filters['party_id'];
         }
         if (!empty($filters['open_only']) && TableSchema::hasColumn('credit_override_requests', 'status')) {
-            $sql .= " AND r.status IN ('pending', 'call_requested')";
+            $sql .= ' AND ' . self::OPEN_REQUEST;
         }
 
         $order = [];

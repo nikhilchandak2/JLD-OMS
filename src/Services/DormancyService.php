@@ -80,7 +80,8 @@ class DormancyService
     public function listForActor(array $actor, ?string $computedOn = null): array
     {
         $this->policy->assertCan($actor['role'] ?? null, DormancyPolicy::VIEW_DORMANCY);
-        $day = $computedOn ?: (new \DateTimeImmutable('now', new \DateTimeZone($this->config['timezone'])))->format('Y-m-d');
+        $today = (new \DateTimeImmutable('now', new \DateTimeZone($this->config['timezone'])))->format('Y-m-d');
+        $day = $computedOn ?: $today;
         $ownerId = null;
         if (!$this->policy->can($actor['role'] ?? null, DormancyPolicy::VIEW_ALL_DORMANCY)) {
             $ownerId = (int)($actor['id'] ?? 0);
@@ -89,7 +90,22 @@ class DormancyService
             }
         }
 
-        return array_map([$this, 'present'], $this->signals->findForDate($day, $ownerId));
+        $rows = $this->signals->findForDate($day, $ownerId);
+        if ($computedOn === null && $rows === [] && !$this->nightlySucceededOn($today)) {
+            $latest = $this->signals->latestComputedOn();
+            if ($latest === null) {
+                try {
+                    $this->rebuild($today);
+                    $rows = $this->signals->findForDate($today, $ownerId);
+                } catch (DormancyException $e) {
+                    $rows = [];
+                }
+            } elseif ($latest !== $today) {
+                $rows = $this->signals->findForDate($latest, $ownerId);
+            }
+        }
+
+        return array_map([$this, 'present'], $rows);
     }
 
     /** @return array<int,array<string,mixed>> */
@@ -159,6 +175,17 @@ class DormancyService
             'party_name' => $row['party_name'] ?? null,
             'assigned_sales_owner' => $row['assigned_sales_owner'] ?? null,
         ];
+    }
+
+    private function nightlySucceededOn(string $day): bool
+    {
+        $job = (new \App\Repositories\CrmJobRunRepository())->latestOk((string)$this->config['job_name']);
+        if ($job === null) {
+            return false;
+        }
+        $asOf = is_array($job['summary'] ?? null) ? (string)($job['summary']['as_of'] ?? '') : '';
+
+        return $asOf === $day;
     }
 
     /** @param array<string,mixed> $row */

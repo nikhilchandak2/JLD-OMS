@@ -1,14 +1,15 @@
-<!-- Page Header -->
+<?php include __DIR__ . '/partials/reports-nav.php'; ?>
+<?php include __DIR__ . '/partials/reports-dates.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-clipboard-check me-2"></i>Orders Analytics
+                <i class="bi bi-clipboard-check me-2"></i>Orders analytics
             </h1>
-            <p class="page-subtitle">Detailed analysis of all orders in the system</p>
+            <p class="page-subtitle">Orders for the company selected in the header.</p>
         </div>
-        <a href="/dashboard" class="btn btn-outline-primary">
-            <i class="bi bi-arrow-left me-1"></i> Back to Dashboard
+        <a href="/orders/analytics" class="btn btn-outline-primary">
+            <i class="bi bi-bar-chart me-1"></i> Orders &amp; dispatches
         </a>
     </div>
 </div>
@@ -35,19 +36,13 @@
         <div class="row g-3">
             <div class="col-md-3">
                 <label for="filterStartDate" class="form-label">Start Date</label>
-                <input type="date" class="form-control" id="filterStartDate" value="<?= date('Y-m-d', strtotime('-30 days')) ?>">
+                <input type="date" class="form-control" id="filterStartDate" value="<?= htmlspecialchars($omsStart30) ?>">
             </div>
             <div class="col-md-3">
                 <label for="filterEndDate" class="form-label">End Date</label>
-                <input type="date" class="form-control" id="filterEndDate" value="<?= date('Y-m-d') ?>">
+                <input type="date" class="form-control" id="filterEndDate" value="<?= htmlspecialchars($omsToday) ?>">
             </div>
-            <div class="col-md-2">
-                <label for="filterCompany" class="form-label">Company</label>
-                <select class="form-select" id="filterCompany">
-                    <option value="">All Companies</option>
-                </select>
-            </div>
-            <div class="col-md-2">
+            <div class="col-md-3">
                 <label for="filterStatus" class="form-label">Status</label>
                 <select class="form-select" id="filterStatus">
                     <option value="">All Status</option>
@@ -56,7 +51,7 @@
                     <option value="completed">Completed</option>
                 </select>
             </div>
-            <div class="col-md-2 d-flex align-items-end">
+            <div class="col-md-3 d-flex align-items-end">
                 <button class="btn btn-primary w-100" onclick="loadAnalytics()">
                     <i class="bi bi-search me-1"></i> Apply Filters
                 </button>
@@ -139,7 +134,6 @@ async function loadAnalytics() {
     try {
         const startDate = document.getElementById('filterStartDate').value;
         const endDate = document.getElementById('filterEndDate').value;
-        const company = document.getElementById('filterCompany').value;
         const status = document.getElementById('filterStatus').value;
         
         // Build query parameters
@@ -150,7 +144,6 @@ async function loadAnalytics() {
             offset: (currentPage - 1) * 50
         });
         
-        if (company) params.append('company_id', company);
         if (status) params.append('status', status);
         
         // Load orders data
@@ -331,27 +324,7 @@ function changePage(page) {
     loadAnalytics();
 }
 
-// Load companies for filter
-async function loadCompanies() {
-    try {
-        const response = await apiCall('/api/companies');
-        const select = document.getElementById('filterCompany');
-        
-        const options = response.data.map(company => 
-            `<option value="${company.id}">${company.name}</option>`
-        ).join('');
-        
-        select.innerHTML = '<option value="">All Companies</option>' + options;
-    } catch (error) {
-        console.error('Error loading companies:', error);
-    }
-}
-
-// Initialize page
-document.addEventListener('DOMContentLoaded', function() {
-    loadCompanies();
-    loadAnalytics();
-});
+document.addEventListener('DOMContentLoaded', loadAnalytics);
 </script>
 
 

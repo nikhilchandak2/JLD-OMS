@@ -98,8 +98,16 @@ class PipelineDashboardRepository
         }
         $row = $this->database->fetch('SELECT MAX(as_of) AS as_of FROM pipeline_deal_snapshot');
         $asOf = $row['as_of'] ?? null;
+        if ($asOf !== null && $asOf !== '') {
+            return (string)$asOf;
+        }
 
-        return $asOf === null || $asOf === '' ? null : (string)$asOf;
+        // A successful nightly run with no deals writes no snapshot rows. Treat that
+        // as refreshed so the dashboard does not claim the job never ran.
+        $job = (new CrmJobRunRepository())->latestOk('crm_nightly');
+        $jobAsOf = is_array($job['summary'] ?? null) ? ($job['summary']['as_of'] ?? null) : null;
+
+        return $jobAsOf === null || $jobAsOf === '' ? null : (string)$jobAsOf;
     }
 
     public function loadDealsForRebuild(): array

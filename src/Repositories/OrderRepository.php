@@ -10,6 +10,8 @@ use App\Support\TableSchema;
 
 class OrderRepository
 {
+    public const OPEN_STATUSES = 'pending,partial';
+
     private Database $database;
     
     public function __construct()
@@ -20,24 +22,19 @@ class OrderRepository
     public function findAll(array $filters = []): array
     {
         $activeWhere = DispatchSchema::activeDispatchWhere();
-        $billingJoin = '';
-        if (!empty($filters['party_search']) && OrderSchema::hasBillingPartyColumns()) {
-            $billingJoin = OrderSchema::billingPartyJoin();
-        }
+        [$from, $where, $params] = self::listingSql($filters, true);
+        $billingName = OrderSchema::billingPartyNameSelect();
 
         $sql = "
             SELECT o.*, 
                    c.name as company_name,
                    p.name as product_name,
                    pt.name as party_name,
+                   {$billingName},
                    u.name as created_by_name,
                    COALESCE(d.total_dispatched, 0) as total_dispatched,
                    COALESCE(d.total_dispatched_weight, 0) as total_dispatched_weight
-            FROM orders o
-            JOIN companies c ON o.company_id = c.id
-            JOIN products p ON o.product_id = p.id
-            JOIN parties pt ON o.party_id = pt.id
-            {$billingJoin}
+            {$from}
             LEFT JOIN users u ON o.created_by = u.id
             LEFT JOIN (
                 SELECT order_id,
@@ -49,12 +46,42 @@ class OrderRepository
                 WHERE {$activeWhere}
                 GROUP BY order_id
             ) d ON o.id = d.order_id
-            WHERE 1=1
+            WHERE {$where}
+            ORDER BY o.order_date DESC, o.id DESC
         ";
-        
+
+        if (isset($filters['limit'])) {
+            $sql .= " LIMIT ?";
+            $params[] = (int)$filters['limit'];
+
+            if (isset($filters['offset'])) {
+                $sql .= " OFFSET ?";
+                $params[] = (int)$filters['offset'];
+            }
+        }
+
+        $results = $this->database->fetchAll($sql, $params);
+        return array_map(fn($row) => new Order($row), $results);
+    }
+
+    public static function prioritySql(): string
+    {
+        return TableSchema::hasColumn('orders', 'priority') ? "COALESCE(o.priority, 'normal')" : "'normal'";
+    }
+
+    /**
+     * The grid, its unpaginated count and pending analytics must match the same orders.
+     * @return array{0:string,1:string,2:array} FROM with joins, predicate, bound values
+     */
+    public static function listingSql(array $filters, bool $includeBillingName = false): array
+    {
+        $from = "FROM orders o
+            JOIN companies c ON o.company_id = c.id
+            JOIN products p ON o.product_id = p.id
+            JOIN parties pt ON o.party_id = pt.id";
+        $sql = '1=1';
         $params = [];
-        
-        // Apply filters
+
         if (!empty($filters['start_date'])) {
             $sql .= " AND o.order_date >= ?";
             $params[] = $filters['start_date'];
@@ -70,6 +97,9 @@ class OrderRepository
             $params[] = $filters['party_id'];
         }
 
+        if ($includeBillingName || !empty($filters['party_search'])) {
+            $from .= ' ' . OrderSchema::billingPartyJoin();
+        }
         if (!empty($filters['party_search'])) {
             $like = '%' . $filters['party_search'] . '%';
             if (OrderSchema::hasBillingPartyColumns()) {
@@ -87,42 +117,97 @@ class OrderRepository
             $params[] = $filters['product_id'];
         }
         
-        if (!empty($filters['status'])) {
-            $sql .= " AND o.status = ?";
-            $params[] = $filters['status'];
+        $status = $filters['status'] ?? '';
+        if ($status !== '') {
+            $statuses = is_string($status) ? array_unique(array_map('trim', explode(',', strtolower($status)))) : [];
+            if (!$statuses || array_diff($statuses, ['pending', 'partial', 'completed'])) {
+                throw new \InvalidArgumentException('Invalid order status');
+            }
+            $sql .= ' AND o.status IN (' . implode(', ', array_fill(0, count($statuses), '?')) . ')';
+            $params = array_merge($params, $statuses);
         }
+
+        $priority = $filters['priority'] ?? '';
+        if ($priority !== '') {
+            if (!in_array($priority, ['urgent', 'normal'], true)) {
+                throw new \InvalidArgumentException('Invalid order priority');
+            }
+            $sql .= ' AND ' . self::prioritySql() . ' = ?';
+            $params[] = $priority;
+        }
+
+        $sql .= match ($filters['age'] ?? '') {
+            '' => '',
+            'today' => ' AND o.order_date = CURDATE()',
+            'week' => ' AND o.order_date BETWEEN CURDATE() - INTERVAL 7 DAY AND CURDATE()',
+            'month' => ' AND o.order_date BETWEEN CURDATE() - INTERVAL 30 DAY AND CURDATE()',
+            'old' => ' AND o.order_date < CURDATE() - INTERVAL 30 DAY',
+            default => throw new \InvalidArgumentException('Invalid order age'),
+        };
 
         if (!empty($filters['company_id'])) {
             $sql .= " AND o.company_id = ?";
             $params[] = (int)$filters['company_id'];
         }
-        
-        $sql .= " ORDER BY o.order_date DESC, o.id DESC";
-        
-        // Add pagination
-        if (isset($filters['limit'])) {
-            $sql .= " LIMIT ?";
-            $params[] = (int)$filters['limit'];
-            
-            if (isset($filters['offset'])) {
-                $sql .= " OFFSET ?";
-                $params[] = (int)$filters['offset'];
+
+        $credit = $filters['credit'] ?? '';
+        if ($credit !== '' && $credit !== null) {
+            if (!OrderSchema::hasCreditGateColumns()) {
+                throw new \InvalidArgumentException('Credit filter is not available');
             }
+            if (!in_array($credit, ['cleared', 'pending_director', 'blocked'], true)) {
+                throw new \InvalidArgumentException('Invalid credit status');
+            }
+            $sql .= ' AND o.credit_gate_status = ?';
+            $params[] = $credit;
         }
-        
-        $results = $this->database->fetchAll($sql, $params);
-        
-        return array_map(function($row) {
-            return new Order($row);
-        }, $results);
+
+        return [$from, $sql, $params];
     }
     
+    private static function dispatchQueueSql(?int $companyId): array
+    {
+        [$from, $where, $params] = self::listingSql([
+            'company_id' => $companyId, 'status' => self::OPEN_STATUSES,
+        ]);
+        if (OrderSchema::hasCreditGateColumns()) {
+            $where .= " AND o.credit_gate_status NOT IN ('blocked', 'pending_director')";
+        }
+        return [$from, $where, $params];
+    }
+
+    /** Dashboard: same queue membership, with scheduled work due first. */
+    public function dispatchPriorities(int $companyId, string $today): array
+    {
+        [$from, $where, $params] = self::dispatchQueueSql($companyId);
+        $scheduled = TableSchema::hasColumn('orders', 'scheduled_dispatch_date')
+            ? 'o.scheduled_dispatch_date' : 'NULL';
+        $priority = self::prioritySql();
+        $active = DispatchSchema::activeDispatchWhere('d');
+        $total = (int)$this->database->fetch("SELECT COUNT(*) AS total {$from} WHERE {$where}", $params)['total'];
+        $rows = $total === 0 ? [] : $this->database->fetchAll("
+            SELECT o.id, o.order_no, o.order_date, pt.name AS party_name, p.name AS product_name,
+                   {$scheduled} AS scheduled_dispatch_date, {$priority} AS priority,
+                   o.order_qty_trucks - COALESCE((
+                       SELECT SUM(d.dispatch_qty_trucks) FROM dispatches d
+                       WHERE d.order_id = o.id AND {$active}
+                   ), 0) AS remaining_trucks
+            {$from}
+            WHERE {$where}
+            ORDER BY CASE WHEN {$scheduled} <= ? THEN {$scheduled} ELSE '9999-12-31' END,
+                     ({$priority} = 'urgent') DESC, o.order_date, o.id
+            LIMIT 5
+        ", [...$params, $today]);
+        return ['total' => $total, 'orders' => $rows];
+    }
+
     /**
      * Dispatch queue: pending/partial orders with remaining trucks and party outstanding.
      * Urgent orders first, then oldest orders first.
      */
     public function findDispatchQueue(?int $companyId = null): array
     {
+        [$from, $where, $params] = self::dispatchQueueSql($companyId);
         $activeWhere = DispatchSchema::activeDispatchWhere();
         $transportDoc = DispatchSchema::companyTransportDocSelect('c');
         $sched = TableSchema::hasColumn('orders', 'scheduled_dispatch_date')
@@ -134,14 +219,9 @@ class OrderRepository
         $credit = TableSchema::hasColumn('parties', 'credit_limit')
             ? 'pt.credit_limit AS party_credit_limit'
             : 'NULL AS party_credit_limit';
-        $recvJoin = TableSchema::hasTable('crm_receivable_entries')
-            ? "LEFT JOIN (
-                SELECT party_id,
-                       SUM(CASE WHEN entry_type = 'payment' THEN -amount ELSE amount END) AS outstanding
-                FROM crm_receivable_entries
-                GROUP BY party_id
-            ) recv ON recv.party_id = o.party_id"
-            : 'LEFT JOIN (SELECT NULL AS party_id, 0 AS outstanding) recv ON 1=0';
+        $gate = OrderSchema::hasCreditGateColumns()
+            ? 'o.credit_gate_status'
+            : "'cleared' AS credit_gate_status";
         $orderBy = TableSchema::hasColumn('orders', 'priority')
             ? "ORDER BY FIELD(o.priority, 'urgent', 'normal'), o.order_date ASC, o.id ASC"
             : 'ORDER BY o.order_date ASC, o.id ASC';
@@ -151,6 +231,7 @@ class OrderRepository
                    o.order_date,
                    {$sched},
                    o.status,
+                   {$gate},
                    {$priority},
                    o.order_qty_trucks,
                    c.name AS company_name,
@@ -161,34 +242,30 @@ class OrderRepository
                    COALESCE(d.total_dispatched, 0) AS total_dispatched,
                    (o.order_qty_trucks - COALESCE(d.total_dispatched, 0)) AS remaining_trucks,
                    DATEDIFF(CURDATE(), o.order_date) AS age_days,
-                   COALESCE(recv.outstanding, 0) AS party_outstanding,
+                   0 AS party_outstanding,
                    {$credit}
-            FROM orders o
-            JOIN companies c ON o.company_id = c.id
-            JOIN products p ON o.product_id = p.id
-            JOIN parties pt ON o.party_id = pt.id
+            {$from}
             LEFT JOIN (
                 SELECT order_id, SUM(dispatch_qty_trucks) AS total_dispatched
                 FROM dispatches
                 WHERE {$activeWhere}
                 GROUP BY order_id
             ) d ON o.id = d.order_id
-            {$recvJoin}
-            WHERE o.status IN ('pending', 'partial')
+            WHERE {$where}
+            {$orderBy}
         ";
-        if (OrderSchema::hasCreditGateColumns()) {
-            $sql .= " AND o.credit_gate_status <> 'blocked'";
+
+        $rows = $this->database->fetchAll($sql, $params);
+        if ($rows === []) {
+            return [];
         }
-
-        $params = [];
-        if ($companyId !== null && $companyId > 0) {
-            $sql .= " AND o.company_id = ?";
-            $params[] = $companyId;
+        $outstanding = (new \App\Services\CreditGateService())->outstandingByParty();
+        foreach ($rows as &$row) {
+            $row['party_outstanding'] = $outstanding[(int)($row['party_id'] ?? 0)] ?? 0.0;
         }
+        unset($row);
 
-        $sql .= " {$orderBy}";
-
-        return $this->database->fetchAll($sql, $params);
+        return $rows;
     }
 
     public function findById(int $id): ?Order
@@ -289,6 +366,7 @@ class OrderRepository
             'delivery_frequency_days' => $order->deliveryFrequencyDays,
             'trucks_per_delivery' => $order->trucksPerDelivery,
             'total_deliveries' => $order->totalDeliveries,
+            'deal_id' => $order->dealId,
         ];
         foreach ($optional as $column => $value) {
             if (TableSchema::hasColumn('orders', $column)) {
@@ -413,62 +491,8 @@ class OrderRepository
     
     public function count(array $filters = []): int
     {
-        $billingJoin = '';
-        $partyJoin = '';
-        if (!empty($filters['party_search'])) {
-            $partyJoin = ' JOIN parties pt ON o.party_id = pt.id';
-            if (OrderSchema::hasBillingPartyColumns()) {
-                $billingJoin = ' ' . OrderSchema::billingPartyJoin();
-            }
-        }
-
-        $sql = "SELECT COUNT(*) as count FROM orders o{$partyJoin}{$billingJoin} WHERE 1=1";
-        $params = [];
-        
-        // Apply same filters as findAll
-        if (!empty($filters['start_date'])) {
-            $sql .= " AND o.order_date >= ?";
-            $params[] = $filters['start_date'];
-        }
-        
-        if (!empty($filters['end_date'])) {
-            $sql .= " AND o.order_date <= ?";
-            $params[] = $filters['end_date'];
-        }
-        
-        if (!empty($filters['party_id'])) {
-            $sql .= " AND o.party_id = ?";
-            $params[] = $filters['party_id'];
-        }
-
-        if (!empty($filters['party_search'])) {
-            $like = '%' . $filters['party_search'] . '%';
-            if (OrderSchema::hasBillingPartyColumns()) {
-                $sql .= " AND (pt.name LIKE ? OR bp.name LIKE ?)";
-                $params[] = $like;
-                $params[] = $like;
-            } else {
-                $sql .= " AND pt.name LIKE ?";
-                $params[] = $like;
-            }
-        }
-        
-        if (!empty($filters['product_id'])) {
-            $sql .= " AND o.product_id = ?";
-            $params[] = $filters['product_id'];
-        }
-        
-        if (!empty($filters['status'])) {
-            $sql .= " AND o.status = ?";
-            $params[] = $filters['status'];
-        }
-
-        if (!empty($filters['company_id'])) {
-            $sql .= " AND o.company_id = ?";
-            $params[] = (int)$filters['company_id'];
-        }
-        
-        $result = $this->database->fetch($sql, $params);
+        [$from, $where, $params] = self::listingSql($filters);
+        $result = $this->database->fetch("SELECT COUNT(*) as count {$from} WHERE {$where}", $params);
         return (int)$result['count'];
     }
     

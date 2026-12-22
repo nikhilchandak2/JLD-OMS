@@ -1,27 +1,26 @@
-<!-- Import Busy bills (receivables) from CSV -->
+<?php include __DIR__ . '/../partials/accounts-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
         <div>
-            <nav aria-label="breadcrumb">
-                <ol class="breadcrumb mb-0">
-                    <li class="breadcrumb-item"><a href="/admin/parties">Administration</a></li>
-                    <li class="breadcrumb-item active">Import bills (Busy)</li>
-                </ol>
-            </nav>
-            <h1 class="page-title mt-2"><i class="bi bi-upload me-2"></i>Import bills (Busy)</h1>
-            <p class="page-subtitle mb-0">Upload Busy export CSV. System will add new invoices and update existing invoices by (Party + Bill/Invoice No).</p>
+            <h1 class="page-title"><i class="bi bi-upload me-2"></i>Import bills (Busy)</h1>
+            <p class="page-subtitle mb-0">Legacy invoice-wise CSV import. Daily outstanding should be uploaded through Data feeds.</p>
         </div>
-        <a href="/admin/parties" class="btn btn-outline-secondary">Back to Administration</a>
+        <a href="/data-feeds/upload?feed_key=ledger" class="btn btn-primary">Upload daily ledger</a>
     </div>
 </div>
 
 <div id="error-container" class="error-message"></div>
 <div id="success-container" class="alert alert-success" style="display:none;"></div>
+<div class="alert alert-warning">
+    This page is the older Busy bills import. The daily ledger path is
+    <a href="/data-feeds/upload?feed_key=ledger">Data feeds</a>: upload, review, then promote. Parties are never created automatically there.
+</div>
+<?php $feedKey = 'ledger'; $mode = 'group'; include __DIR__ . '/../partials/data-as-of-banner.php'; ?>
 
 <div class="card mb-4">
     <div class="card-header"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Upload CSV</div>
     <div class="card-body">
-        <p class="text-muted">Your CSV should have a <strong>header row</strong>. We auto-detect columns by name.</p>
+        <p class="text-muted">Your CSV should have a <strong>header row</strong>. Columns are detected by name.</p>
         <ul class="small text-muted mb-3">
             <li><strong>Party name</strong> – column named "Party Name", "Customer", "Name", "Party", etc.</li>
             <li><strong>Amount due</strong> – column named "Amount", "Due", "Balance", "Outstanding", "Amount Due", etc.</li>
@@ -32,7 +31,7 @@
                 <label class="form-label">Select Busy CSV file</label>
                 <input type="file" class="form-control" id="csvFile" accept=".csv" required>
             </div>
-            <button type="submit" class="btn btn-primary" id="btnImport" disabled>
+            <button type="submit" class="btn btn-outline-primary" id="btnImport" disabled>
                 <i class="bi bi-upload me-1"></i> Import / Update
             </button>
         </form>
@@ -46,8 +45,10 @@
         <div id="resultErrors" class="mt-3 text-danger small"></div>
         <div id="resultPreview" class="mt-3"></div>
         <div class="mt-3">
-            <a href="/crm" class="btn btn-outline-primary btn-sm">View CRM dashboard</a>
+            <a href="/admin/outstanding" class="btn btn-outline-primary btn-sm">View outstanding</a>
+            <?php if (($user['role'] ?? '') === 'admin'): ?>
             <a href="/admin/credit-approvals" class="btn btn-outline-primary btn-sm">Credit approvals</a>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -116,12 +117,4 @@ document.getElementById('importForm').addEventListener('submit', async function(
         document.getElementById('btnImport').disabled = false;
     }
 });
-
-function escapeHtml(s) {
-    if (s == null) return '';
-    const d = document.createElement('div');
-    d.textContent = s;
-    return d.innerHTML;
-}
 </script>
-

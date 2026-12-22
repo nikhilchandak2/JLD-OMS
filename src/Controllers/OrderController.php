@@ -9,11 +9,11 @@ use App\Models\Order;
 use App\Support\CompanyContext;
 use App\Support\IndianDate;
 use App\Repositories\CompanyRepository;
+use App\Repositories\CrmDealRepository;
 
 class OrderController
 {
     private const MAX_ORDER_QTY_TRUCKS = 100000;
-    private const ALLOWED_ORDER_STATUSES = ['pending', 'partial', 'completed'];
     private const ALLOWED_PRIORITIES = ['normal', 'urgent'];
 
     private AuthService $authService;
@@ -33,12 +33,6 @@ class OrderController
             return;
         }
         
-        // Get query parameters
-        $status = isset($_GET['status']) ? strtolower(trim((string)$_GET['status'])) : null;
-        if ($status !== null && !in_array($status, self::ALLOWED_ORDER_STATUSES, true)) {
-            $status = null;
-        }
-
         $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 50;
         $offset = isset($_GET['offset']) ? (int)$_GET['offset'] : 0;
         $limit = max(1, min($limit, 200));
@@ -50,10 +44,16 @@ class OrderController
             'party_id' => isset($_GET['party_id']) ? max(0, (int)$_GET['party_id']) : null,
             'party_search' => isset($_GET['party_search']) ? mb_substr(trim((string)$_GET['party_search']), 0, 100) : null,
             'product_id' => isset($_GET['product_id']) ? max(0, (int)$_GET['product_id']) : null,
-            'status' => $status,
+            'status' => $_GET['status'] ?? null,
+            'priority' => $_GET['priority'] ?? null,
+            'age' => $_GET['age'] ?? null,
+            'credit' => isset($_GET['credit']) ? trim((string)$_GET['credit']) : null,
             'limit' => $limit,
             'offset' => $offset
         ]);
+        if ($filters['credit'] === '') {
+            $filters['credit'] = null;
+        }
 
         if ($filters['party_search'] === '') {
             $filters['party_search'] = null;
@@ -77,6 +77,9 @@ class OrderController
                     'has_more' => ($filters['offset'] + $filters['limit']) < $total
                 ]
             ]);
+        } catch (\InvalidArgumentException $e) {
+            http_response_code(400);
+            echo json_encode(['error' => $e->getMessage()]);
         } catch (\Exception $e) {
             $this->respondServerError('Failed to fetch orders', $e);
         }
@@ -138,7 +141,7 @@ class OrderController
         
         // Check permissions
         $user = $this->authService->getCurrentUser();
-        if (!$user || !$this->authService->hasAnyRole(['entry', 'admin', 'order_processing', 'sales'])) {
+        if (!$user || !$this->authService->hasAnyRole(['entry', 'admin', 'order_processing', 'sales', 'crm'])) {
             http_response_code(403);
             echo json_encode(['error' => 'Insufficient permissions']);
             return;
@@ -261,6 +264,12 @@ class OrderController
                 echo json_encode(['error' => 'Valid active company is required']);
                 return;
             }
+            $activeCompanyId = CompanyContext::getActiveCompanyId();
+            if ($activeCompanyId !== null && $companyId !== $activeCompanyId) {
+                http_response_code(400);
+                echo json_encode(['error' => 'Create the order in the active company selected in the header.']);
+                return;
+            }
 
             $orderData = [
                 'company_id' => $companyId,
@@ -285,18 +294,28 @@ class OrderController
                 'total_deliveries' => isset($input['total_deliveries']) ? (int)$input['total_deliveries'] : null,
                 'created_by' => $user['id'],
                 'created_by_role' => $user['role'] ?? '',
+                'deal_id' => !empty($input['deal_id']) ? (int)$input['deal_id'] : null,
                 'proposed_order_value' => isset($input['proposed_order_value']) && $input['proposed_order_value'] !== ''
                     ? (float)$input['proposed_order_value']
                     : 0,
                 'rep_reason' => isset($input['rep_reason']) ? trim((string)$input['rep_reason']) : (isset($input['reason']) ? trim((string)$input['reason']) : ''),
             ];
             
+            if (!empty($orderData['deal_id'])) {
+                $deal = (new CrmDealRepository())->findById((int)$orderData['deal_id']);
+                if ($deal === null || (int)$deal['party_id'] !== (int)$orderData['party_id']) {
+                    http_response_code(400);
+                    echo json_encode(['error' => 'The linked deal does not belong to this party.']);
+                    return;
+                }
+            }
+
             $order = $this->orderService->createOrder($orderData);
             
             http_response_code(201);
             $gateStatus = $order->creditGateStatus ?? 'cleared';
             $message = match ($gateStatus) {
-                'pending_director' => 'Order created — pending Director confirmation. Dispatch may proceed.',
+                'pending_director' => 'Order created — waiting for Director approval. Dispatch cannot start yet.',
                 'blocked' => 'Order created but blocked until the Director decides.',
                 default => 'Order created successfully',
             };
@@ -432,7 +451,7 @@ class OrderController
         
         // Check permissions
         $user = $this->authService->getCurrentUser();
-        if (!$user || !$this->authService->hasAnyRole(['entry', 'admin', 'order_processing', 'sales'])) {
+        if (!$user || !$this->authService->hasAnyRole(['entry', 'admin', 'order_processing', 'sales', 'crm'])) {
             http_response_code(403);
             echo json_encode(['error' => 'Insufficient permissions']);
             return;
@@ -453,6 +472,9 @@ class OrderController
             if (!$order) {
                 http_response_code(404);
                 echo json_encode(['error' => 'Order not found']);
+                return;
+            }
+            if (!$this->assertOrderInActiveCompany($order)) {
                 return;
             }
             
@@ -656,6 +678,9 @@ class OrderController
                 echo json_encode(['error' => 'Order not found']);
                 return;
             }
+            if (!$this->assertOrderInActiveCompany($order)) {
+                return;
+            }
             
             $success = $this->orderService->deleteOrder($id, $user['id']);
             
@@ -686,6 +711,9 @@ class OrderController
             if (!$order) {
                 http_response_code(404);
                 echo json_encode(['error' => 'Order not found']);
+                return;
+            }
+            if (!$this->assertOrderInActiveCompany($order)) {
                 return;
             }
 
@@ -722,6 +750,25 @@ class OrderController
         echo json_encode(['error' => $message]);
     }
 
+    private function assertOrderInActiveCompany(Order $order): bool
+    {
+        $activeCompanyId = CompanyContext::getActiveCompanyId();
+        if ($activeCompanyId !== null && (int)$order->companyId !== $activeCompanyId) {
+            http_response_code(404);
+            echo json_encode([
+                'error' => sprintf(
+                    'This order belongs to %s. Switch the active company from the header to view it.',
+                    $order->companyName !== '' ? $order->companyName : 'another company'
+                ),
+                'order_company_id' => (int)$order->companyId,
+                'order_company_name' => $order->companyName,
+            ]);
+            return false;
+        }
+
+        return true;
+    }
+
     private function requireOrdersReadAccess(): bool
     {
         $user = $this->authService->getCurrentUser();
@@ -731,7 +778,7 @@ class OrderController
             return false;
         }
 
-        if (!$this->authService->hasAnyRole(['admin', 'order_processing', 'entry', 'view', 'sales', 'dispatch'])) {
+        if (!$this->authService->hasAnyRole(['admin', 'order_processing', 'entry', 'view', 'sales', 'dispatch', 'crm'])) {
             http_response_code(403);
             echo json_encode(['error' => 'Orders access required']);
             return false;

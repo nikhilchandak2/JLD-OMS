@@ -66,9 +66,18 @@ class PartyController
                 return;
             }
             
+            $data = $party->toArray();
+            $activity = $this->partyRepository->activityDates($id);
+            if (!empty($activity['last_order_date'])) {
+                $data['last_order_date'] = $activity['last_order_date'];
+            }
+            if (!empty($activity['last_visit_date'])) {
+                $data['last_visit_date'] = $activity['last_visit_date'];
+            }
+
             echo json_encode([
                 'success' => true,
-                'data' => $party->toArray()
+                'data' => $data
             ]);
         } catch (\Exception $e) {
             http_response_code(500);

@@ -8,6 +8,7 @@ use App\Repositories\CrmDealRepository;
 use App\Repositories\DispatchRepository;
 use App\Repositories\HandoffPacketRepository;
 use App\Repositories\OrderRepository;
+use App\Support\CompanyContext;
 
 /**
  * Schema-enforced packets at team seams. Receiving teams acknowledge; they never edit payload fields.
@@ -62,6 +63,9 @@ class HandoffService
 
         $dealId = $this->optionalId($input['deal_id'] ?? null);
         $orderId = $this->optionalId($input['order_id'] ?? null);
+        if ($orderId === null) {
+            $orderId = $this->orderIdFromNumber($input['order_no'] ?? null);
+        }
         $dispatchId = $this->optionalId($input['dispatch_id'] ?? null);
         $this->assertLinks($type, $dealId, $orderId, $dispatchId);
 
@@ -265,6 +269,10 @@ class HandoffService
     public function list(array $filters, array $actor): array
     {
         $this->policy->assertCan($actor['role'] ?? null, HandoffPolicy::VIEW);
+        $companyId = CompanyContext::getActiveCompanyId();
+        if ($companyId !== null) {
+            $filters['company_id'] = $companyId;
+        }
 
         return $this->packets->findAll($filters);
     }
@@ -305,8 +313,33 @@ class HandoffService
         if ($row === null) {
             throw new HandoffException("Handoff packet {$id} not found.");
         }
+        $companyId = CompanyContext::getActiveCompanyId();
+        $packetCompany = isset($row['company_id']) && $row['company_id'] !== null && $row['company_id'] !== ''
+            ? (int)$row['company_id']
+            : null;
+        if ($companyId !== null && $packetCompany !== null && $packetCompany !== $companyId) {
+            throw new HandoffException("Handoff packet {$id} not found.");
+        }
 
         return $row;
+    }
+
+    private function orderIdFromNumber(mixed $value): ?int
+    {
+        $orderNo = trim((string)($value ?? ''));
+        if ($orderNo === '') {
+            return null;
+        }
+        $order = $this->orders->findByOrderNo($orderNo);
+        if ($order === null) {
+            return null;
+        }
+        $companyId = CompanyContext::getActiveCompanyId();
+        if ($companyId !== null && $order->companyId !== $companyId) {
+            return null;
+        }
+
+        return $order->id;
     }
 
     private function optionalId(mixed $value): ?int
@@ -322,14 +355,25 @@ class HandoffService
     private function assertLinks(string $type, ?int $dealId, ?int $orderId, ?int $dispatchId): void
     {
         if ($type === self::TYPE_SALES_TO_DISPATCH) {
-            if ($dealId === null || $this->deals->findById($dealId) === null) {
+            $deal = $dealId === null ? null : $this->deals->findById($dealId);
+            if ($deal === null) {
+                throw new HandoffException('A valid deal is required for a Sales→Dispatch packet.', ['field' => 'deal_id']);
+            }
+            $companyId = CompanyContext::getActiveCompanyId();
+            $dealCompany = isset($deal['company_id']) ? (int)$deal['company_id'] : 0;
+            if ($companyId !== null && $dealCompany > 0 && $dealCompany !== $companyId) {
                 throw new HandoffException('A valid deal is required for a Sales→Dispatch packet.', ['field' => 'deal_id']);
             }
             return;
         }
 
         if ($type === self::TYPE_DISPATCH_TO_ACCOUNTS) {
-            if ($orderId === null || $this->orders->findById($orderId) === null) {
+            $order = $orderId === null ? null : $this->orders->findById($orderId);
+            if ($order === null) {
+                throw new HandoffException('A valid order is required for a Dispatch→Accounts packet.', ['field' => 'order_id']);
+            }
+            $companyId = CompanyContext::getActiveCompanyId();
+            if ($companyId !== null && (int)$order->companyId !== $companyId) {
                 throw new HandoffException('A valid order is required for a Dispatch→Accounts packet.', ['field' => 'order_id']);
             }
             if ($dispatchId !== null) {

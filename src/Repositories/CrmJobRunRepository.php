@@ -63,6 +63,25 @@ class CrmJobRunRepository
         );
     }
 
+    public function latestOk(string $jobName): ?array
+    {
+        if (!\App\Support\TableSchema::hasTable('crm_job_runs')) {
+            return null;
+        }
+        $row = $this->database->fetch(
+            "SELECT * FROM crm_job_runs WHERE job_name = ? AND status = 'ok' ORDER BY id DESC LIMIT 1",
+            [$jobName]
+        );
+        if ($row === null) {
+            return null;
+        }
+        if (isset($row['summary']) && is_string($row['summary'])) {
+            $row['summary'] = json_decode($row['summary'], true);
+        }
+
+        return $row;
+    }
+
     public function latest(string $jobName): ?array
     {
         if (!\App\Support\TableSchema::hasTable('crm_job_runs')) {

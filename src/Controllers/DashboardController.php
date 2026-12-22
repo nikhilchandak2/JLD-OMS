@@ -82,7 +82,9 @@ class DashboardController
         
         try {
             $companyId = CompanyContext::getActiveCompanyId();
-            $summary = $this->dashboardService->getSummaryStats($companyId);
+            // Other authenticated pages can read aggregate stats, never the admin work list.
+            header('Cache-Control: private, no-store');
+            $summary = $this->dashboardService->getSummaryStats($companyId, $user['role'] === 'admin');
             
             echo json_encode([
                 'success' => true,

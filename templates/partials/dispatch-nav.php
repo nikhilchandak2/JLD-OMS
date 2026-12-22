@@ -1,53 +1,40 @@
 <?php
-$dispatchUri = $_SERVER['REQUEST_URI'] ?? '';
-$onHandoffs = strpos($dispatchUri, '/dispatch/handoffs') === 0;
-$onDaily = strpos($dispatchUri, '/dispatch/daily') === 0;
-$onUploads = strpos($dispatchUri, '/dispatch/uploads') === 0;
-$onInvoices = strpos($dispatchUri, '/dispatch/invoices') === 0;
-$onHistory = strpos($dispatchUri, '/dispatch/history') === 0;
-$onRejectTransfers = strpos($dispatchUri, '/dispatch/reject-transfers') === 0;
-$onQueue = strpos($dispatchUri, '/dispatch') === 0
-    && !$onDaily
-    && !$onUploads
-    && !$onInvoices
-    && !$onHistory
-    && !$onRejectTransfers
-    && !$onHandoffs;
+$dispatchLinks = require __DIR__ . '/dispatch-links.php';
+$dispatchPath = rtrim((string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH), '/');
+$dispatchPrimary = match (true) {
+    in_array($dispatchPath, ['/dispatch/daily', '/dispatch/invoices', '/dispatch/uploads'], true) => '/dispatch/daily',
+    $dispatchPath === '/dispatch/reject-transfers' => '/dispatch/history',
+    default => $dispatchPath,
+};
+$dispatchRole = $user['role'] ?? '';
+$canDispatchLists = in_array($dispatchRole, ['admin', 'dispatch', 'order_processing', 'entry'], true);
+$busyPages = [
+    '/dispatch/daily' => "Today's Busy",
+    '/dispatch/invoices' => 'All invoices',
+    '/dispatch/uploads' => 'Upload history',
+];
+$historyPages = [
+    '/dispatch/history' => 'Past trucks',
+    '/dispatch/reject-transfers' => 'Rejected trucks',
+];
 ?>
-<ul class="nav nav-pills mb-4">
-    <li class="nav-item">
-        <a class="nav-link <?= $onQueue ? 'active' : '' ?>" href="/dispatch">
-            <i class="bi bi-list-check me-1"></i> Dispatch Queue
-        </a>
-    </li>
-    <li class="nav-item">
-        <a class="nav-link <?= $onHandoffs ? 'active' : '' ?>" href="/dispatch/handoffs">
-            <i class="bi bi-arrow-left-right me-1"></i> Handoffs
-        </a>
-    </li>
-    <li class="nav-item">
-        <a class="nav-link <?= $onDaily ? 'active' : '' ?>" href="/dispatch/daily">
-            <i class="bi bi-calendar3 me-1"></i> Daily Busy Dispatches
-        </a>
-    </li>
-    <li class="nav-item">
-        <a class="nav-link <?= $onInvoices ? 'active' : '' ?>" href="/dispatch/invoices">
-            <i class="bi bi-list-ul me-1"></i> All Invoices
-        </a>
-    </li>
-    <li class="nav-item">
-        <a class="nav-link <?= $onUploads ? 'active' : '' ?>" href="/dispatch/uploads">
-            <i class="bi bi-cloud-upload me-1"></i> Invoice Uploads
-        </a>
-    </li>
-    <li class="nav-item">
-        <a class="nav-link <?= $onHistory ? 'active' : '' ?>" href="/dispatch/history">
-            <i class="bi bi-clock-history me-1"></i> Dispatch History
-        </a>
-    </li>
-    <li class="nav-item">
-        <a class="nav-link <?= $onRejectTransfers ? 'active' : '' ?>" href="/dispatch/reject-transfers">
-            <i class="bi bi-arrow-left-right me-1"></i> Rejected / Transferred
-        </a>
-    </li>
-</ul>
+<?php if (count($dispatchLinks) > 1): ?>
+<nav class="dispatch-tabs" aria-label="Dispatch pages">
+    <?php foreach ($dispatchLinks as $path => $label): ?>
+        <a href="<?= $path ?>" <?= $dispatchPrimary === $path ? 'aria-current="page"' : '' ?>><?= htmlspecialchars($label) ?></a>
+    <?php endforeach; ?>
+</nav>
+<?php endif; ?>
+<?php if ($canDispatchLists && isset($busyPages[$dispatchPath])): ?>
+<nav class="dispatch-tabs" aria-label="Busy invoice pages">
+    <?php foreach ($busyPages as $path => $label): ?>
+        <a href="<?= $path ?>" <?= $dispatchPath === $path ? 'aria-current="page"' : '' ?>><?= htmlspecialchars($label) ?></a>
+    <?php endforeach; ?>
+</nav>
+<?php elseif ($canDispatchLists && isset($historyPages[$dispatchPath])): ?>
+<nav class="dispatch-tabs" aria-label="History pages">
+    <?php foreach ($historyPages as $path => $label): ?>
+        <a href="<?= $path ?>" <?= $dispatchPath === $path ? 'aria-current="page"' : '' ?>><?= htmlspecialchars($label) ?></a>
+    <?php endforeach; ?>
+</nav>
+<?php endif; ?>

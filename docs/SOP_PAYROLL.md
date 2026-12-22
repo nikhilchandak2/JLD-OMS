@@ -15,11 +15,11 @@ Payroll is **per legal entity**. Always confirm the company in the header **befo
 
 1. **Switch the company first.** The building icon in the header applies to Payroll the same way it applies to Orders. Employees, runs, and establishments belong to the selected entity.
 2. **Proprietors and partners are not employees.** Mark them **Excluded owner**. They stay off headcount, PF, ESI, gratuity, and bonus.
-3. **Set the establishment before the first run.** Legal form (proprietorship / partnership / company) and type (commercial / factory / mine) decide which statutory rules apply. The app does **not** guess this from the company name.
+3. **The three live companies already have a legal form and establishment type.** Jaichand Lal Daga is a commercial proprietorship, JLD Minerals Private Limited is a factory company, and J L daga Mines & Minerals is a mine partnership. PF, ESI and gratuity coverage then follow headcount and the dated rules.
 4. **Every employee on a run needs a salary structure** dated on or before the last day of that month. Process fails if one is missing.
 5. **Process, check payslips, then lock.** A locked run never recalculates, even if you later change DA, PF rates, or an employee’s salary.
 6. **Re-process is allowed only while the run is Draft or Processed.** After Lock, start a conversation with Admin if something was wrong — do not expect an unlock button.
-7. **OT hours and LOP days are typed on the run.** There is no attendance or biometric module. Blank means zero.
+7. **Feed salary and attendance.** Enter days present and overtime hours on **Payroll → Attendance**. Loss-of-pay days, overtime pay, PF, ESI, DA, bonus and net pay are calculated. Blank attendance means a full month present and zero overtime.
 8. **PF and ESI challans are still filed on the government portals.** The OMS calculates amounts and due dates (15th of the next month). It does not generate ECR files or pay the challan.
 9. **Rajasthan professional tax and Labour Welfare Fund are ₹0.** If a payslip shows ₹0 with a “not levied” note, that is correct. Do not invent a slab.
 10. **Mines do not get ESI unless you turn on the mine office override.** Mine workers are treated under employees’ compensation, not ESIC, unless the establishment is really an office/HQ you have opted in.
@@ -30,9 +30,9 @@ Payroll is **per legal entity**. Always confirm the company in the header **befo
 
 | Work | Who |
 |------|-----|
-| Open Payroll, see overview, employees, runs, payslips, establishment, rules | **admin**, **accounts** |
+| Open Payroll, see overview, employees, runs, payslips, and establishment | **admin**, **accounts** |
 | Save establishment, add/edit employees, create/process/lock a run | **admin**, **accounts** |
-| Edit dated statutory rates on **Statutory rules** | **admin only** |
+| Change dated PF, ESI, gratuity, bonus and wage rules | **admin only**, on **Administration → Payroll rules** |
 
 If **Payroll** is missing from the top menu, your role does not include it. Do not share logins.
 
@@ -58,10 +58,10 @@ Payroll menu:
 | Item | URL | Use |
 |------|-----|-----|
 | Overview | `/payroll` | This month’s run, headcount, due dates |
-| Employees | `/payroll/employees` | Staff master |
+| Employees | `/payroll/employees` | Staff master and salary |
+| Attendance | `/payroll/attendance` | Days present and OT hours |
 | Monthly runs | `/payroll/runs` | Create, process, lock a month |
 | Establishments | `/payroll/establishments` | Legal form, factory/mine, PF/ESI codes, DA |
-| Statutory rules | `/payroll/rules` | Dated PF/ESI/gratuity/bonus rates |
 
 ---
 
@@ -116,13 +116,13 @@ DA always sits inside **Code wages** (with Basic and retaining allowance).
 |-----------|----------------|
 | **Percent of basic** | **DA %** (for example 20). Each employee can still override DA on their salary structure. |
 | **Fixed monthly amount** | **DA amount** in rupees. |
-| **Rajasthan minimum-wage DA row** | Uses the dated minimum-wage figure for the industry on **Statutory rules**. Set **Minimum-wage industry** to Commercial, Factory, or Mining / quarrying. |
+| **Rajasthan minimum-wage DA row** | Uses the dated minimum-wage figure for the industry. Set **Minimum-wage industry** to Commercial, Factory, or Mining / quarrying. |
 
 If Basic+DA is below that industry floor, the run still processes, but the payslip shows a **minimum wage warning**. Fix the structure; do not ignore the warning.
 
 ### 3.5 Bonus %
 
-Default **8.33**. The engine will not go below 8.33 or above **20**. Eligibility and calculation ceilings live on **Statutory rules** (currently eligibility ₹21,000, calculation ceiling ₹7,000).
+Default **8.33**. The engine will not go below 8.33 or above **20**. Eligibility and calculation ceilings are the dated bonus rules (currently eligibility ₹21,000, calculation ceiling ₹7,000).
 
 ---
 
@@ -202,13 +202,11 @@ Overview shows those due dates as **PF: YYYY-MM-15** and **ESI: YYYY-MM-15** for
 4. **Create**. You land on the run (status **Draft**).
 5. One run per company per month. If you see “already exists”, open that row instead.
 
-### 5.2 Enter OT and LOP, then Process
+### 5.2 Enter attendance, then Process
 
-1. On first process with an empty table, click **Process**. Active employees are pulled in.
-2. For each person, type **OT hours** and **LOP days** (decimals allowed). Leave 0 if none.
-   - Factories: OT is **2× daily Code wages**.
-   - Mines: same multiplier; record underground/surface hours in the same **OT hours** box (there is no split column).
-3. Click **Process** again. Status becomes **Processed**.
+1. Open **Payroll → Attendance**, pick the month, enter **days present** and **OT hours**, then **Save attendance**.
+2. Create or open the run. Active employees are pulled in and amounts are calculated from salary, attendance and the current rules.
+3. If attendance changes after Process, **Recalculate**. Status stays **Processed**.
 4. Totals at the top: employees, gross, net pay, employer cost.
 
 **LOP** prorates Basic, DA, HRA and other monthly earnings by paid days / calendar days.
@@ -249,7 +247,7 @@ Do not lock until you have looked at payslips. There is no unlock in the product
 
 ## 6. What the calculation is doing (so you can explain a payslip)
 
-Rules follow the Labour Codes in force from **21 Nov 2025**, not the repealed standalone Acts. Dated rates sit on **Statutory rules**.
+Rules follow the Labour Codes in force from **21 Nov 2025**, not the repealed standalone Acts. Dated rates are maintained by Admin.
 
 ### 6.1 Code wages (50% rule)
 
@@ -299,15 +297,13 @@ Always **₹0**, with an explicit note. Do not deduct a slab from another state.
 
 ---
 
-## 7. Statutory rules (Admin)
+## 7. Payroll rules (Admin)
 
-**Where:** **Payroll → Statutory rules** (`/payroll/rules`).
+**Where:** **Administration → Payroll rules** (`/admin/payroll-rules`).
 
-Accounts can **read** the dated rows (PF, ESI, gratuity, bonus, Code wages, overtime, PT, LWF, minimum wage).
+Payroll screens do not show these rates. Accounts feed salary and attendance; the run uses the dated rule that covers the last day of the month.
 
-Admin can edit the JSON **payload** and **Save**. Change a ceiling or rate here when the government notifies an amendment. **Locked runs do not change.** Future (and still-unlocked) runs pick the row whose dates cover the **last day of that month**.
-
-Do not edit JSON unless you know the keys (`wage_ceiling`, `employee_rate`, and so on). Prefer asking whoever maintains the OMS if you are unsure.
+Admin sees labelled fields for PF, ESI, gratuity, bonus, Code wages, overtime, professional tax, LWF and minimum wage. Change a ceiling or rate only when the government notifies an amendment. To apply a new rate from a date, use **Add new dated version**. The previous open version closes the day before. **Locked runs do not change.**
 
 ---
 
@@ -351,7 +347,7 @@ Repeat for the other companies. Do not mix mine staff onto the factory company.
 
 Do not expect these in v1:
 
-- Attendance, leave, shifts, or biometric import (type OT and LOP on the run)
+- Biometric or daily punch import (feed monthly days present and OT hours on Attendance)
 - PF ECR / ESI return files or challan payment
 - Salary income tax / TDS / Form 16
 - Professional tax for other states
@@ -367,7 +363,7 @@ Handoffs, Busy bills, and **Admin → TDS** (outward voucher slabs) are **not** 
 - Do not process mine payroll on the factory company because “it is quicker”.
 - Do not add the proprietor or a partner as Permanent so they get PF.
 - Do not lock the run from the list without opening payslips.
-- Do not edit **Statutory rules** JSON to “make this one person match WhatsApp”. Fix the employee or establishment instead.
+- Do not change **Administration → Payroll rules** to make one person match a WhatsApp figure. Fix the employee or establishment instead.
 - Do not treat Overview due dates as proof the challan was paid.
 - Do not enter OT in days. The box is **hours**.
 - Do not back-date a salary structure over a **locked** month expecting that payslip to change. It will not.

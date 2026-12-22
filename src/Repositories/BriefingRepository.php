@@ -203,13 +203,61 @@ class BriefingRepository
             return [];
         }
 
-        return $this->database->fetchAll(
+        $stored = $this->database->fetchAll(
             "SELECT grade_code, forecast_low, forecast_high, actual_tonnes, variance_vs_midpoint, as_of
              FROM forecast_actuals
              WHERE period_id = ? AND party_id = ?
              ORDER BY grade_code",
             [$periodId, $partyId]
         );
+        if ($stored !== [] || !TableSchema::hasTable('forecast_lines')) {
+            return $stored;
+        }
+
+        $period = $this->database->fetch(
+            "SELECT period_month FROM forecast_periods WHERE id = ?",
+            [$periodId]
+        );
+        $yearMonth = (string)($period['period_month'] ?? '');
+        if ($yearMonth === '') {
+            return [];
+        }
+        $from = $yearMonth . '-01';
+        $to = (new \DateTimeImmutable($from))->modify('first day of next month')->format('Y-m-d');
+        $active = DispatchSchema::activeDispatchWhere('d');
+        $lines = $this->database->fetchAll(
+            "SELECT l.grade_code, l.qty_low_tonnes, l.qty_high_tonnes,
+                    COALESCE((
+                        SELECT SUM(" . DispatchSchema::tonnesExpr('d', 'o') . ")
+                        FROM dispatches d
+                        JOIN orders o ON o.id = d.order_id
+                        JOIN products p ON p.id = o.product_id
+                        WHERE o.party_id = l.party_id
+                          AND UPPER(p.code) = UPPER(l.grade_code)
+                          AND d.dispatch_date >= ? AND d.dispatch_date < ?
+                          AND {$active}
+                    ), 0) AS actual_tonnes
+             FROM forecast_lines l
+             WHERE l.period_id = ? AND l.party_id = ?
+             ORDER BY l.grade_code",
+            [$from, $to, $periodId, $partyId]
+        );
+        $out = [];
+        foreach ($lines as $line) {
+            $low = (float)$line['qty_low_tonnes'];
+            $high = (float)$line['qty_high_tonnes'];
+            $actual = (float)$line['actual_tonnes'];
+            $out[] = [
+                'grade_code' => strtoupper((string)$line['grade_code']),
+                'forecast_low' => $low,
+                'forecast_high' => $high,
+                'actual_tonnes' => $actual,
+                'variance_vs_midpoint' => round($actual - (($low + $high) / 2), 2),
+                'as_of' => null,
+            ];
+        }
+
+        return $out;
     }
 
     /** @return list<array<string,mixed>> */
@@ -238,16 +286,27 @@ class BriefingRepository
 
     public function partyOutstanding(int $partyId): float
     {
-        if (TableSchema::hasTable('ledger_outstanding')) {
-            $ledger = $this->database->fetch(
-                "SELECT SUM(outstanding_amount) AS total
-                 FROM ledger_outstanding
-                 WHERE party_id = ?
-                   AND business_date = (SELECT MAX(business_date) FROM ledger_outstanding WHERE party_id = ?)",
-                [$partyId, $partyId]
+        if (TableSchema::hasTable('ledger_outstanding') && TableSchema::hasTable('data_feed_runs')) {
+            $contributing = $this->database->fetch(
+                "SELECT COUNT(*) AS n
+                 FROM data_feed_runs
+                 WHERE feed_key = 'ledger' AND status = 'completed' AND business_date IS NOT NULL"
             );
-            if ($ledger !== null && $ledger['total'] !== null) {
-                return round((float)$ledger['total'], 2);
+            if ((int)($contributing['n'] ?? 0) > 0) {
+                $ledger = $this->database->fetch(
+                    "SELECT COALESCE(SUM(lo.outstanding_amount), 0) AS total
+                     FROM ledger_outstanding lo
+                     INNER JOIN (
+                         SELECT company_id, MAX(business_date) AS business_date
+                         FROM data_feed_runs
+                         WHERE feed_key = 'ledger' AND status = 'completed' AND business_date IS NOT NULL
+                         GROUP BY company_id
+                     ) latest ON latest.company_id = lo.company_id AND latest.business_date = lo.business_date
+                     WHERE lo.party_id = ?",
+                    [$partyId]
+                );
+
+                return round((float)($ledger['total'] ?? 0), 2);
             }
         }
 
@@ -284,9 +343,13 @@ class BriefingRepository
             return null;
         }
         $row = $this->database->fetch(
-            "SELECT MIN(as_of) AS ledger_as_of
-             FROM data_feed_runs
-             WHERE feed_key = 'ledger' AND status = 'completed' AND as_of IS NOT NULL"
+            "SELECT MIN(latest.as_of) AS ledger_as_of
+             FROM (
+                 SELECT company_id, MAX(as_of) AS as_of
+                 FROM data_feed_runs
+                 WHERE feed_key = 'ledger' AND status = 'completed' AND as_of IS NOT NULL
+                 GROUP BY company_id
+             ) latest"
         );
 
         return ($row['ledger_as_of'] ?? null) !== null ? (string)$row['ledger_as_of'] : null;

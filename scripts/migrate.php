@@ -107,6 +107,11 @@ try {
         echo "✓ {$base} applied\n\n";
     }
 
+    // Run legacy compatibility checks and seed defaults once per deployment.
+    // Web requests must not execute DDL, backfills or payroll setup.
+    echo "Checking CRM and payroll compatibility...\n";
+    \App\Support\CrmSchemaEnsure::apply();
+    \App\Support\PayrollSchemaEnsure::apply();
     echo "All migrations completed.\n";
 
     $renumber = __DIR__ . '/renumber_orders_by_company_prefix.php';

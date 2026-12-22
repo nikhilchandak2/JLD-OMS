@@ -4,7 +4,9 @@ namespace App\Controllers;
 
 use App\Services\AuthService;
 use App\Core\Database;
+use App\Repositories\OrderRepository;
 use App\Support\CompanyContext;
+use App\Support\DispatchSchema;
 
 class AnalyticsController
 {
@@ -94,17 +96,21 @@ class AnalyticsController
         }
         
         try {
-            $data = [
-                'summary' => $this->getPendingSummary(),
-                'priority_breakdown' => $this->getPendingPriorityBreakdown(),
-                'company_breakdown' => $this->getPendingCompanyBreakdown(),
-                'urgent_orders' => $this->getUrgentOrders()
-            ];
+            $filters = CompanyContext::mergeFilter([
+                'status' => OrderRepository::OPEN_STATUSES,
+                'priority' => $_GET['priority'] ?? null,
+                'age' => $_GET['age'] ?? null,
+                'start_date' => $_GET['start_date'] ?? null,
+                'end_date' => $_GET['end_date'] ?? null,
+            ]);
             
             echo json_encode([
                 'success' => true,
-                'data' => $data
+                'data' => $this->getPendingAnalytics($filters)
             ]);
+        } catch (\InvalidArgumentException $e) {
+            http_response_code(400);
+            echo json_encode(['error' => $e->getMessage()]);
         } catch (\Exception $e) {
             http_response_code(500);
             echo json_encode(['error' => $e->getMessage()]);
@@ -126,22 +132,36 @@ class AnalyticsController
         try {
             $startDate = $_GET['start_date'] ?? date('Y-m-d', strtotime('-30 days'));
             $endDate = $_GET['end_date'] ?? date('Y-m-d');
-            
-            $data = [
-                'summary' => $this->getPartiesSummary($startDate, $endDate),
-                'parties' => $this->getPartiesWithStats($startDate, $endDate),
-                'top_performers' => $this->getTopPerformingParties($startDate, $endDate),
-                'top_parties' => $this->getTopPartiesByOrders($startDate, $endDate),
-                'activity_distribution' => $this->getPartiesActivityDistribution()
-            ];
-            
+            foreach ([$startDate, $endDate] as $date) {
+                if (!is_string($date) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $parts)
+                    || !checkdate((int)$parts[2], (int)$parts[3], (int)$parts[1])) {
+                    throw new \InvalidArgumentException('Enter valid start and end dates (YYYY-MM-DD).');
+                }
+            }
+            if ($startDate > $endDate) {
+                throw new \InvalidArgumentException('Start date must not be after end date.');
+            }
+
+            $activity = $_GET['activity'] ?? '';
+            if (!in_array($activity, ['', 'active', 'inactive', 'high'], true)) {
+                throw new \InvalidArgumentException('Choose a valid activity level.');
+            }
+            $limit = filter_var($_GET['limit'] ?? 50, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
+            $offset = filter_var($_GET['offset'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            if ($limit === false || $offset === false) {
+                throw new \InvalidArgumentException('Use a limit of 1–100 and a non-negative offset.');
+            }
+
             echo json_encode([
                 'success' => true,
-                'data' => $data
+                'data' => $this->getPartyAnalytics($startDate, $endDate, $activity, $limit, $offset)
             ]);
+        } catch (\InvalidArgumentException $e) {
+            http_response_code(400);
+            echo json_encode(['error' => $e->getMessage()]);
         } catch (\Exception $e) {
             http_response_code(500);
-            echo json_encode(['error' => $e->getMessage()]);
+            echo json_encode(['error' => 'Could not load party analytics. Please try again.']);
         }
     }
     
@@ -166,14 +186,11 @@ class AnalyticsController
         return [" AND {$column} = ?", [$id]];
     }
 
-    /** @return array{0:string,1:array} SQL fragment via dispatches -> orders */
-    private function dispatchesCompanyFilter(string $dAlias = 'd', string $oAlias = 'o'): array
+    /** @return array{0:string,1:array} Active loads only; history remains available separately. */
+    private function dispatchFilter(): array
     {
-        $id = $this->activeCompanyId();
-        if ($id === null) {
-            return ['', []];
-        }
-        return [" AND {$oAlias}.company_id = ?", [$id]];
+        [$companySql, $params] = $this->ordersCompanyFilter('o');
+        return [' AND ' . DispatchSchema::activeDispatchWhere('d') . $companySql, $params];
     }
     
     private function getOrdersSummary(string $startDate, string $endDate): array
@@ -223,298 +240,180 @@ class AnalyticsController
     
     private function getDispatchesSummary(string $startDate, string $endDate): array
     {
-        $id = $this->activeCompanyId();
-        if ($id !== null) {
-            $sql = "
-                SELECT 
-                    COUNT(*) as total_dispatches,
-                    SUM(d.dispatch_qty_trucks) as total_trucks,
-                    ROUND(COUNT(*) / GREATEST(DATEDIFF(?, ?), 1), 1) as avg_per_day,
-                    COUNT(DISTINCT d.order_id) as active_orders
-                FROM dispatches d
-                JOIN orders o ON d.order_id = o.id
-                WHERE d.dispatch_date BETWEEN ? AND ? AND o.company_id = ?
-            ";
-            return $this->database->fetch($sql, [$endDate, $startDate, $startDate, $endDate, $id]) ?: [];
-        }
-
+        [$filter, $params] = $this->dispatchFilter();
         $sql = "
             SELECT 
                 COUNT(*) as total_dispatches,
-                SUM(dispatch_qty_trucks) as total_trucks,
+                COALESCE(SUM(d.dispatch_qty_trucks), 0) as total_trucks,
                 ROUND(COUNT(*) / GREATEST(DATEDIFF(?, ?), 1), 1) as avg_per_day,
-                COUNT(DISTINCT order_id) as active_orders
-            FROM dispatches 
-            WHERE dispatch_date BETWEEN ? AND ?
+                COUNT(DISTINCT d.order_id) as active_orders
+            FROM dispatches d
+            JOIN orders o ON d.order_id = o.id
+            WHERE d.dispatch_date BETWEEN ? AND ?{$filter}
         ";
         
-        return $this->database->fetch($sql, [$endDate, $startDate, $startDate, $endDate]) ?: [];
+        return $this->database->fetch($sql, array_merge([$endDate, $startDate, $startDate, $endDate], $params)) ?: [];
     }
     
     private function getDispatchesCompanyBreakdown(string $startDate, string $endDate): array
     {
-        [$companySql, $companyParams] = $this->dispatchesCompanyFilter();
+        [$filter, $params] = $this->dispatchFilter();
         $sql = "
             SELECT c.name as company_name, COUNT(d.id) as count
             FROM dispatches d
             JOIN orders o ON d.order_id = o.id
             JOIN companies c ON o.company_id = c.id
-            WHERE d.dispatch_date BETWEEN ? AND ?{$companySql}
+            WHERE d.dispatch_date BETWEEN ? AND ?{$filter}
             GROUP BY c.id, c.name
             ORDER BY count DESC
         ";
         
-        return $this->database->fetchAll($sql, array_merge([$startDate, $endDate], $companyParams));
+        return $this->database->fetchAll($sql, array_merge([$startDate, $endDate], $params));
     }
     
     private function getDispatchesDailyTrend(string $startDate, string $endDate): array
     {
-        $id = $this->activeCompanyId();
-        if ($id !== null) {
-            $sql = "
-                SELECT d.dispatch_date as date, COUNT(*) as count
-                FROM dispatches d
-                JOIN orders o ON d.order_id = o.id
-                WHERE d.dispatch_date BETWEEN ? AND ? AND o.company_id = ?
-                GROUP BY d.dispatch_date
-                ORDER BY d.dispatch_date ASC
-            ";
-            return $this->database->fetchAll($sql, [$startDate, $endDate, $id]);
-        }
+        [$filter, $params] = $this->dispatchFilter();
+        $sql = "
+            SELECT d.dispatch_date as date, COUNT(*) as count
+            FROM dispatches d
+            JOIN orders o ON d.order_id = o.id
+            WHERE d.dispatch_date BETWEEN ? AND ?{$filter}
+            GROUP BY d.dispatch_date
+            ORDER BY d.dispatch_date ASC
+        ";
+        
+        return $this->database->fetchAll($sql, array_merge([$startDate, $endDate], $params));
+    }
+    
+    private function getPendingAnalytics(array $filters): array
+    {
+        [$from, $where, $params] = OrderRepository::listingSql($filters);
+        $priority = OrderRepository::prioritySql();
+        $loads = 'LEFT JOIN (' . DispatchSchema::activeTrucksByOrderSql() . ') d ON o.id = d.order_id';
+        $remaining = 'o.order_qty_trucks - COALESCE(d.total_dispatched, 0)';
 
-        $sql = "
-            SELECT dispatch_date as date, COUNT(*) as count
-            FROM dispatches 
-            WHERE dispatch_date BETWEEN ? AND ?
-            GROUP BY dispatch_date
-            ORDER BY dispatch_date ASC
-        ";
-        
-        return $this->database->fetchAll($sql, [$startDate, $endDate]);
-    }
-    
-    private function getPendingSummary(): array
-    {
-        [$companySql, $companyParams] = $this->ordersCompanyFilter('o');
-        $urgent = \App\Support\TableSchema::hasColumn('orders', 'priority')
-            ? "COUNT(CASE WHEN priority = 'urgent' THEN 1 END) as urgent_pending"
-            : '0 as urgent_pending';
-        $sql = "
-            SELECT 
+        $summary = $this->database->fetch("
+            SELECT CURDATE() as as_of_date,
                 COUNT(*) as total_pending,
-                {$urgent},
-                SUM(order_qty_trucks - COALESCE(d.total_dispatched, 0)) as pending_trucks,
-                ROUND(AVG(DATEDIFF(CURDATE(), order_date)), 0) as avg_age
-            FROM orders o
-            LEFT JOIN (
-                SELECT order_id, SUM(dispatch_qty_trucks) as total_dispatched
-                FROM dispatches
-                GROUP BY order_id
-            ) d ON o.id = d.order_id
-            WHERE o.status IN ('pending', 'partial'){$companySql}
-        ";
-        
-        return $this->database->fetch($sql, $companyParams) ?: [];
-    }
-    
-    private function getPendingPriorityBreakdown(): array
-    {
-        if (!\App\Support\TableSchema::hasColumn('orders', 'priority')) {
-            return [['priority' => 'normal', 'count' => 0]];
-        }
-        [$companySql, $companyParams] = $this->ordersCompanyFilter();
-        $sql = "
-            SELECT priority, COUNT(*) as count
-            FROM orders 
-            WHERE status IN ('pending', 'partial'){$companySql}
-            GROUP BY priority
+                COUNT(CASE WHEN {$priority} = 'urgent' THEN 1 END) as urgent_pending,
+                COALESCE(SUM({$remaining}), 0) as pending_trucks,
+                COALESCE(ROUND(AVG(DATEDIFF(CURDATE(), o.order_date)), 0), 0) as avg_age
+            {$from} {$loads}
+            WHERE {$where}
+        ", $params);
+
+        $byPriority = $this->database->fetchAll("
+            SELECT {$priority} as priority, COUNT(*) as count
+            {$from}
+            WHERE {$where}
+            GROUP BY {$priority}
             ORDER BY count DESC
-        ";
-        
-        return $this->database->fetchAll($sql, $companyParams);
-    }
-    
-    private function getPendingCompanyBreakdown(): array
-    {
-        [$companySql, $companyParams] = $this->ordersCompanyFilter('o');
-        $sql = "
+        ", $params);
+
+        $byCompany = $this->database->fetchAll("
             SELECT c.name as company_name, COUNT(o.id) as count
-            FROM orders o
-            JOIN companies c ON o.company_id = c.id
-            WHERE o.status IN ('pending', 'partial'){$companySql}
+            {$from}
+            WHERE {$where}
             GROUP BY c.id, c.name
             ORDER BY count DESC
-        ";
-        
-        return $this->database->fetchAll($sql, $companyParams);
-    }
-    
-    private function getUrgentOrders(): array
-    {
-        if (!\App\Support\TableSchema::hasColumn('orders', 'priority')) {
-            return [];
-        }
-        [$companySql, $companyParams] = $this->ordersCompanyFilter('o');
-        $sql = "
-            SELECT o.id, o.order_no, p.name as party_name,
-                   (o.order_qty_trucks - COALESCE(d.total_dispatched, 0)) as pending_trucks
-            FROM orders o
-            JOIN parties p ON o.party_id = p.id
-            LEFT JOIN (
-                SELECT order_id, SUM(dispatch_qty_trucks) as total_dispatched
-                FROM dispatches
-                GROUP BY order_id
-            ) d ON o.id = d.order_id
-            WHERE o.status IN ('pending', 'partial') AND o.priority = 'urgent'{$companySql}
-            ORDER BY o.order_date ASC
+        ", $params);
+
+        $urgent = $this->database->fetchAll("
+            SELECT o.id, o.order_no, pt.name as party_name, {$remaining} as pending_trucks
+            {$from} {$loads}
+            WHERE {$where} AND {$priority} = 'urgent'
+            ORDER BY o.order_date ASC, o.id ASC
             LIMIT 10
-        ";
-        
-        return $this->database->fetchAll($sql, $companyParams);
-    }
-    
-    private function getPartiesSummary(string $startDate, string $endDate): array
-    {
-        $id = $this->activeCompanyId();
-        if ($id !== null) {
-            $sql = "
-                SELECT 
-                    COUNT(DISTINCT p.id) as total_parties,
-                    COUNT(DISTINCT CASE WHEN o.id IS NOT NULL THEN p.id END) as active_parties,
-                    COUNT(DISTINCT CASE WHEN o.id IS NULL THEN p.id END) as inactive_parties,
-                    ROUND(COUNT(o.id) / NULLIF(COUNT(DISTINCT p.id), 0), 1) as avg_orders_per_party
-                FROM parties p
-                LEFT JOIN orders o ON p.id = o.party_id AND o.order_date BETWEEN ? AND ? AND o.company_id = ?
-            ";
-            return $this->database->fetch($sql, [$startDate, $endDate, $id]) ?: [];
-        }
+        ", $params);
 
-        $sql = "
-            SELECT 
-                COUNT(DISTINCT p.id) as total_parties,
-                COUNT(DISTINCT CASE WHEN o.id IS NOT NULL THEN p.id END) as active_parties,
-                COUNT(DISTINCT CASE WHEN o.id IS NULL THEN p.id END) as inactive_parties,
-                ROUND(COUNT(o.id) / NULLIF(COUNT(DISTINCT p.id), 0), 1) as avg_orders_per_party
-            FROM parties p
-            LEFT JOIN orders o ON p.id = o.party_id AND o.order_date BETWEEN ? AND ?
-        ";
-        
-        return $this->database->fetch($sql, [$startDate, $endDate]) ?: [];
+        return [
+            'summary' => $summary,
+            'priority_breakdown' => $byPriority,
+            'company_breakdown' => $byCompany,
+            'urgent_orders' => $urgent,
+        ];
     }
     
-    private function getPartiesWithStats(string $startDate, string $endDate): array
+    private function getPartyAnalytics(string $startDate, string $endDate, string $activity, int $limit, int $offset): array
     {
-        $id = $this->activeCompanyId();
-        if ($id !== null) {
-            $sql = "
-                SELECT 
-                    p.*,
-                    COUNT(o.id) as total_orders,
-                    COALESCE(SUM(o.order_qty_trucks), 0) as total_trucks,
-                    COUNT(CASE WHEN o.status IN ('pending', 'partial') THEN 1 END) as pending_orders,
-                    MAX(o.order_date) as last_order_date
-                FROM parties p
-                LEFT JOIN orders o ON p.id = o.party_id AND o.company_id = ?
-                GROUP BY p.id
-                HAVING total_orders > 0
-                ORDER BY total_orders DESC, p.name ASC
-            ";
-            return $this->database->fetchAll($sql, [$id]);
-        }
-
-        $sql = "
-            SELECT 
-                p.*,
-                COUNT(o.id) as total_orders,
-                COALESCE(SUM(o.order_qty_trucks), 0) as total_trucks,
-                COUNT(CASE WHEN o.status IN ('pending', 'partial') THEN 1 END) as pending_orders,
-                MAX(o.order_date) as last_order_date
-            FROM parties p
-            LEFT JOIN orders o ON p.id = o.party_id
-            GROUP BY p.id
-            ORDER BY total_orders DESC, p.name ASC
-        ";
-        
-        return $this->database->fetchAll($sql);
-    }
-    
-    private function getTopPerformingParties(string $startDate, string $endDate): array
-    {
+        // Parties are shared. A company relationship can predate the period, but
+        // only orders inside the period contribute to the figures or last date.
         [$companySql, $companyParams] = $this->ordersCompanyFilter('o');
-        $sql = "
-            SELECT 
-                p.id, p.name,
-                COUNT(o.id) as total_orders,
-                SUM(o.order_qty_trucks) as total_trucks,
-                MAX(o.order_date) as last_order_date
+        $params = array_merge([$startDate, $endDate], $companyParams);
+        $roster = '';
+        if ($companyParams) {
+            $roster = 'WHERE EXISTS (
+                SELECT 1 FROM orders history
+                WHERE history.party_id = p.id AND history.company_id = ? AND history.order_date <= ?
+            )';
+            $params[] = $companyParams[0];
+            $params[] = $endDate;
+        }
+        $having = match ($activity) {
+            'active' => 'HAVING total_orders > 0',
+            'inactive' => 'HAVING total_orders = 0',
+            'high' => 'HAVING total_orders >= 5',
+            default => '',
+        };
+        $rows = $this->database->query("
+            SELECT p.id, p.name,
+                COUNT(o.id) AS total_orders,
+                COALESCE(SUM(o.order_qty_trucks), 0) AS total_trucks,
+                COUNT(CASE WHEN o.status IN ('pending', 'partial') THEN 1 END) AS pending_orders,
+                MAX(o.order_date) AS last_order_date
             FROM parties p
-            JOIN orders o ON p.id = o.party_id
-            WHERE o.order_date BETWEEN ? AND ?{$companySql}
+            LEFT JOIN orders o ON o.party_id = p.id AND o.order_date BETWEEN ? AND ?{$companySql}
+            {$roster}
             GROUP BY p.id, p.name
-            HAVING total_orders > 0
-            ORDER BY total_orders DESC, total_trucks DESC
-            LIMIT 10
-        ";
-        
-        return $this->database->fetchAll($sql, array_merge([$startDate, $endDate], $companyParams));
-    }
-    
-    private function getTopPartiesByOrders(string $startDate, string $endDate): array
-    {
-        [$companySql, $companyParams] = $this->ordersCompanyFilter('o');
-        $sql = "
-            SELECT 
-                p.name,
-                COUNT(o.id) as total_orders
-            FROM parties p
-            JOIN orders o ON p.id = o.party_id
-            WHERE o.order_date BETWEEN ? AND ?{$companySql}
-            GROUP BY p.id, p.name
-            ORDER BY total_orders DESC
-            LIMIT 10
-        ";
-        
-        return $this->database->fetchAll($sql, array_merge([$startDate, $endDate], $companyParams));
-    }
-    
-    private function getPartiesActivityDistribution(): array
-    {
-        $id = $this->activeCompanyId();
-        if ($id !== null) {
-            $sql = "
-                SELECT 
-                    SUM(CASE WHEN last_order_days <= 7 THEN 1 ELSE 0 END) as very_active,
-                    SUM(CASE WHEN last_order_days > 7 AND last_order_days <= 30 THEN 1 ELSE 0 END) as active,
-                    SUM(CASE WHEN last_order_days > 30 THEN 1 ELSE 0 END) as low_activity,
-                    SUM(CASE WHEN last_order_days IS NULL THEN 1 ELSE 0 END) as inactive
-                FROM (
-                    SELECT 
-                        p.id,
-                        DATEDIFF(CURDATE(), MAX(o.order_date)) as last_order_days
-                    FROM parties p
-                    LEFT JOIN orders o ON p.id = o.party_id AND o.company_id = ?
-                    GROUP BY p.id
-                ) party_activity
-            ";
-            return $this->database->fetch($sql, [$id]) ?: [];
+            {$having}
+            ORDER BY total_orders DESC, total_trucks DESC, p.name, p.id
+        ", $params);
+
+        // One ordered result for the whole selection; only retain the page and leaders.
+        $page = $leaders = [];
+        $distribution = ['high' => 0, 'one_to_four' => 0, 'inactive' => 0];
+        $count = $orders = $trucks = $pending = 0;
+        foreach ($rows as $row) {
+            $row['total_orders'] = (int)$row['total_orders'];
+            $row['total_trucks'] = (int)$row['total_trucks'];
+            $row['pending_orders'] = (int)$row['pending_orders'];
+            $orders += $row['total_orders'];
+            $trucks += $row['total_trucks'];
+            $pending += $row['pending_orders'];
+            $bucket = match (true) {
+                $row['total_orders'] >= 5 => 'high',
+                $row['total_orders'] > 0 => 'one_to_four',
+                default => 'inactive',
+            };
+            ++$distribution[$bucket];
+            if ($count < 10 && $row['total_orders'] > 0) {
+                $leaders[] = $row;
+            }
+            if ($count >= $offset && count($page) < $limit) {
+                $page[] = $row;
+            }
+            ++$count;
         }
 
-        $sql = "
-            SELECT 
-                SUM(CASE WHEN last_order_days <= 7 THEN 1 ELSE 0 END) as very_active,
-                SUM(CASE WHEN last_order_days > 7 AND last_order_days <= 30 THEN 1 ELSE 0 END) as active,
-                SUM(CASE WHEN last_order_days > 30 THEN 1 ELSE 0 END) as low_activity,
-                SUM(CASE WHEN last_order_days IS NULL THEN 1 ELSE 0 END) as inactive
-            FROM (
-                SELECT 
-                    p.id,
-                    DATEDIFF(CURDATE(), MAX(o.order_date)) as last_order_days
-                FROM parties p
-                LEFT JOIN orders o ON p.id = o.party_id
-                GROUP BY p.id
-            ) party_activity
-        ";
-        
-        return $this->database->fetch($sql) ?: [];
+        return [
+            'summary' => [
+                'total_parties' => $count,
+                'active_parties' => $count - $distribution['inactive'],
+                'inactive_parties' => $distribution['inactive'],
+                'total_orders' => $orders,
+                'total_trucks' => $trucks,
+                'pending_orders' => $pending,
+                'avg_orders_per_party' => $count ? round($orders / $count, 1) : 0,
+            ],
+            'parties' => $page,
+            'top_performers' => $leaders,
+            'top_parties' => $leaders,
+            'activity_distribution' => $distribution,
+            'pagination' => [
+                'total' => $count, 'limit' => $limit, 'offset' => $offset,
+                'has_more' => $offset + count($page) < $count,
+            ],
+        ];
     }
 }

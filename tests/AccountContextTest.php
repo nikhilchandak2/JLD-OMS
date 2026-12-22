@@ -250,6 +250,22 @@ class AccountContextTest extends DatabaseTestCase
         self::assertFalse($forEntry['capabilities']['view_competitors']);
     }
 
+    public function testTechnicalSnapshotKeepsContactsAndHidesAccountContext(): void
+    {
+        $partyId = $this->createParty();
+        $this->context->upsertContext($partyId, [
+            'production_capacity_note' => '80,000 sqm/day',
+            'seasonality_note' => 'Slow in monsoon',
+        ], $this->admin);
+
+        $forTechnical = $this->context->snapshotForParty($partyId, $this->actor('technical'));
+        self::assertTrue($forTechnical['capabilities']['view_contacts']);
+        self::assertFalse($forTechnical['capabilities']['view_context']);
+        self::assertFalse($forTechnical['context']['filled']);
+        self::assertNull($forTechnical['context']['production_capacity_note']);
+        self::assertArrayNotHasKey('competitors', $forTechnical);
+    }
+
     public function testAccountsCannotRecordACompetitor(): void
     {
         $this->expectException(AccountContextAuthorizationException::class);

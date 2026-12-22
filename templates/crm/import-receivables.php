@@ -1,17 +1,18 @@
 <!-- Import bills receivables from CSV -->
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
         <div>
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-0">
-                    <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+                    <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
                     <li class="breadcrumb-item active">Import receivables</li>
                 </ol>
             </nav>
             <h1 class="page-title mt-2"><i class="bi bi-upload me-2"></i>Import receivables</h1>
             <p class="page-subtitle mb-0">Upload a CSV of bills receivables (invoice-wise) to update parties and CRM ageing</p>
         </div>
-        <a href="/crm" class="btn btn-outline-secondary">Back to CRM</a>
+        <a href="<?= htmlspecialchars($crmHome) ?>" class="btn btn-outline-secondary">Back to CRM</a>
     </div>
 </div>
 
@@ -51,7 +52,7 @@
         <div id="resultErrors" class="mt-3 text-danger small"></div>
         <div id="resultPreview" class="mt-3"></div>
         <div class="mt-3">
-            <a href="/crm" class="btn btn-outline-primary btn-sm">View CRM dashboard</a>
+            <a href="<?= htmlspecialchars($crmHome) ?>" class="btn btn-outline-primary btn-sm">View CRM dashboard</a>
             <a href="#" class="btn btn-outline-primary btn-sm" id="linkAging">View receivables ageing</a>
         </div>
     </div>

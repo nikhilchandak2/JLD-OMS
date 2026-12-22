@@ -44,9 +44,6 @@ $app = new Application();
 $database = new Database();
 $app->setDatabase($database);
 
-\App\Support\CrmSchemaEnsure::apply();
-\App\Support\PayrollSchemaEnsure::apply();
-
 // Set up router
 $router = new Router();
 
@@ -151,7 +148,10 @@ $router->group('/api', function($router) {
         // Reminders jobs (upload -> offline runner) – admin, accounts
         $router->post('/reminders/jobs', 'RemindersJobsController@create');
         $router->get('/reminders/jobs/{id}', 'RemindersJobsController@status');
+        $router->get('/reminders/jobs/{id}/report', 'RemindersJobsController@report');
         $router->post('/reminders/jobs/{id}/cancel', 'RemindersJobsController@cancel');
+        $router->get('/reminders/setup', 'RemindersJobsController@setup');
+        $router->post('/reminders/contacts', 'RemindersJobsController@uploadContacts');
 
         // TDS (Accounts) – Busy outward vouchers price-slab classification
         $router->get('/tds/uploads', 'TdsController@uploads');
@@ -237,6 +237,8 @@ $router->group('/api', function($router) {
         $router->get('/busy/invoice-uploads', 'BusyIntegrationController@listInvoiceUploads');
         $router->get('/busy/invoice-uploads/{id}/download', 'BusyIntegrationController@downloadInvoiceUpload');
         $router->get('/busy/daily-invoices', 'BusyIntegrationController@dailyInvoices');
+        $router->get('/busy/daily-invoices/map-orders', 'BusyIntegrationController@manualMapOrders');
+        $router->post('/busy/daily-invoices/map', 'BusyIntegrationController@mapDailyInvoice');
         $router->post('/busy/daily-invoices/remap', 'BusyIntegrationController@remapDailyInvoices');
         $router->post('/busy/daily-invoices/fix-misfiled-orders', 'BusyIntegrationController@fixMisfiledAllowlistOrders');
         $router->post('/busy/sync', 'BusyIntegrationController@syncInvoices');
@@ -379,7 +381,10 @@ $router->group('/api', function($router) {
         $router->get('/payroll/establishment', 'PayrollController@establishment');
         $router->put('/payroll/establishment', 'PayrollController@saveEstablishment');
         $router->get('/payroll/rules', 'PayrollController@rules');
+        $router->post('/payroll/rules', 'PayrollController@createRule');
         $router->put('/payroll/rules/{id}', 'PayrollController@updateRule');
+        $router->get('/payroll/attendance', 'PayrollAttendanceController@show');
+        $router->put('/payroll/attendance', 'PayrollAttendanceController@save');
         $router->get('/payroll/employees', 'PayrollEmployeeController@index');
         $router->post('/payroll/employees', 'PayrollEmployeeController@create');
         $router->get('/payroll/employees/{id}', 'PayrollEmployeeController@show');
@@ -414,12 +419,14 @@ $router->get('/visit-requests', 'WebController@visitRequests');
 $router->get('/reports', 'WebController@reports');
 $router->get('/reports/daily-dispatch', 'WebController@dailyDispatchReport');
 $router->get('/admin/users', 'WebController@users');
+$router->get('/admin/payroll-rules', 'WebController@adminPayrollRules');
 $router->get('/admin/credit-approvals/{id}', 'WebController@creditOverrideDetail');
 $router->get('/admin/credit-approvals', 'WebController@creditApprovalsPage');
 $router->get('/admin/parties/import', 'WebController@partiesImport');
 $router->get('/admin/parties', 'WebController@parties');
 $router->get('/admin/products', 'WebController@products');
 $router->get('/admin/products/import', 'WebController@productsImport');
+$router->get('/admin/outstanding', 'WebController@outstanding');
 $router->get('/admin/reminders', 'WebController@reminders');
 $router->get('/admin/tds', 'WebController@tds');
 $router->get('/admin/bills/import', 'WebController@adminImportBills');
@@ -460,6 +467,7 @@ $router->get('/crm/forecasts/actuals', 'WebController@crmForecastActuals');
 $router->get('/crm/pipeline', 'WebController@crmPipeline');
 $router->get('/payroll/employees/{id}', 'WebController@payrollEmployeeDetail');
 $router->get('/payroll/employees', 'WebController@payrollEmployees');
+$router->get('/payroll/attendance', 'WebController@payrollAttendance');
 $router->get('/payroll/runs/{id}/payslips/{employeeId}', 'WebController@payrollPayslip');
 $router->get('/payroll/runs/{id}', 'WebController@payrollRunDetail');
 $router->get('/payroll/runs', 'WebController@payrollRuns');

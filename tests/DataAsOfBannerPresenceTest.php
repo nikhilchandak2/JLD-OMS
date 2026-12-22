@@ -19,6 +19,9 @@ class DataAsOfBannerPresenceTest extends TestCase
             'templates/admin/credit-approvals.php',
             'templates/crm/party-detail.php',
             'templates/crm/import-receivables.php',
+            'templates/admin/outstanding.php',
+            'templates/parties.php',
+            'templates/admin/import-bills.php',
         ];
 
         foreach ($screens as $relative) {

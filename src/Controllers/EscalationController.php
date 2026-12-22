@@ -21,9 +21,12 @@ class EscalationController
     public function index(): void
     {
         $status = isset($_GET['status']) ? (string)$_GET['status'] : null;
-        $this->run(fn(array $actor) => [
-            'data' => $this->escalations->inbox($actor, $status),
-        ]);
+        $this->run(function (array $actor) use ($status) {
+            $this->escalations->refreshIfNightlyHasNotRun($actor);
+            return [
+                'data' => $this->escalations->inbox($actor, $status),
+            ];
+        });
     }
 
     public function show(string $id): void

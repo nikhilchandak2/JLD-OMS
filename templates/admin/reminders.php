@@ -1,11 +1,11 @@
-<!-- Email & WhatsApp Reminders – upload bills/receivables CSV and run script (accounts + admin) -->
+<?php include __DIR__ . '/../partials/accounts-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
         <div>
             <h1 class="page-title"><i class="bi bi-envelope-check me-2"></i>Email & WhatsApp Reminders</h1>
-            <p class="page-subtitle mb-0">Upload a bills/receivables CSV to read data and send payment reminders</p>
+            <p class="page-subtitle mb-0">Upload the Busy Bills Receivable CSV and click Run reminders. OMS sends email and WhatsApp, then prepares the delivery report.</p>
         </div>
-        <a href="<?= ($user['role'] ?? '') === 'admin' ? '/dashboard' : '/admin/parties' ?>" class="btn btn-outline-secondary">Back</a>
+        <a href="/admin/outstanding" class="btn btn-outline-secondary">Back to outstanding</a>
     </div>
 </div>
 
@@ -15,55 +15,72 @@
 <?php
 $reminderCompanies = $reminder_companies ?? [];
 $hasCompanyChoice = count($reminderCompanies) >= 2;
-$defaultCompany = $reminderCompanies[0]['id'] ?? '';
+$defaultCompany = (string)($reminder_default_company ?? '');
+$needsCompanyChoice = $hasCompanyChoice && $defaultCompany === '';
 ?>
+
+<div class="card mb-3" id="setupCard">
+    <div class="card-header"><i class="bi bi-hdd-network me-2"></i>OMS reminder setup</div>
+    <div class="card-body">
+        <div id="setupStatus" class="small text-muted">Checking reminder setup…</div>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header"><i class="bi bi-people me-2"></i>Update customer contacts (optional)</div>
+    <div class="card-body">
+        <p class="text-muted mb-3">Upload <strong>master_contacts.csv</strong> only when emails or mobile numbers change. OMS uses the saved contacts for that company.</p>
+        <div class="mb-3">
+            <label for="contactsFile" class="form-label">Contacts CSV</label>
+            <input type="file" class="form-control" id="contactsFile" accept=".csv,text/csv,text/plain">
+        </div>
+        <button type="button" class="btn btn-outline-primary" id="btnUploadContacts" disabled>
+            <i class="bi bi-upload me-1"></i> Save contacts
+        </button>
+    </div>
+</div>
+
 <div class="card">
-    <div class="card-header"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Upload CSV & send reminders</div>
+    <div class="card-header"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Upload CSV and run reminders</div>
     <div class="card-body">
         <?php if ($hasCompanyChoice): ?>
         <div class="mb-3">
             <label for="reminderCompany" class="form-label">Company</label>
             <select class="form-select" id="reminderCompany">
+                <?php if ($needsCompanyChoice): ?>
+                <option value="">Choose the company this CSV belongs to</option>
+                <?php endif; ?>
                 <?php foreach ($reminderCompanies as $c): ?>
-                <option value="<?= htmlspecialchars($c['id']) ?>"><?= htmlspecialchars($c['label']) ?></option>
+                <option value="<?= htmlspecialchars($c['id']) ?>" <?= $defaultCompany === $c['id'] ? 'selected' : '' ?>><?= htmlspecialchars($c['label']) ?></option>
                 <?php endforeach; ?>
             </select>
         </div>
         <?php elseif (!empty($defaultCompany)): ?>
         <input type="hidden" id="reminderCompany" value="<?= htmlspecialchars($defaultCompany) ?>">
         <?php endif; ?>
-        <p class="text-muted mb-3">Upload a <strong>Busy Bills Receivable export CSV</strong>. The script will read the data and send email and WhatsApp reminders using that company’s config and contacts.</p>
+        <p class="text-muted mb-3">Upload a <strong>Busy Bills Receivable export CSV</strong>. After you click Run reminders, OMS processes the file on the server.</p>
         <div class="mb-3">
             <label for="csvFile" class="form-label">Select CSV file</label>
             <input type="file" class="form-control" id="csvFile" accept=".csv,text/csv,text/plain">
         </div>
         <div class="d-flex flex-wrap gap-2">
             <button type="button" class="btn btn-primary" id="btnRunWithCsv" disabled>
-                <i class="bi bi-upload me-1"></i> Upload CSV and send reminders
+                <i class="bi bi-play-circle me-1"></i> Run reminders
             </button>
-            <button type="button" class="btn btn-outline-secondary" id="btnRunReminders" title="Run script without a file (e.g. for testing)">
-                <i class="bi bi-play-fill me-1"></i> Run without file
-            </button>
+            <a class="btn btn-outline-success d-none" id="btnDownloadReport" href="#" target="_blank">
+                <i class="bi bi-download me-1"></i> Download delivery report
+            </a>
         </div>
     </div>
 </div>
 
 <div class="card mt-3" id="outputCard" style="display:none;">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <span><i class="bi bi-terminal me-2"></i>Script output</span>
+        <span><i class="bi bi-terminal me-2"></i>Send status</span>
         <span class="badge bg-secondary" id="outputStatus">Running…</span>
     </div>
     <div class="card-body">
         <pre id="outputText" class="bg-dark text-light p-3 rounded small mb-0" style="max-height: 400px; overflow: auto; white-space: pre-wrap; word-break: break-all;"></pre>
-    </div>
-</div>
-
-<div class="card mt-3 border-0">
-    <div class="card-body text-muted small">
-        <strong>Two companies (BusyPayBot):</strong> Set both in <code>.env</code> to get a company dropdown:<br>
-        <code>REMINDERS_SCRIPT_JLD_MINERALS=C:/BusyPayBot/JLD Minerals Private Limited/main.py</code><br>
-        <code>REMINDERS_SCRIPT_JAICHAND=C:/BusyPayBot/Jaichand Lal Daga/main.py</code><br>
-        <code>PYTHON_PATH=python</code>. For a single company, set only one of the above or use <code>REMINDERS_SCRIPT</code>. The script runs with its folder as working directory so <code>config.json</code> and <code>master_contacts.csv</code> are found.
     </div>
 </div>
 
@@ -75,67 +92,62 @@ $defaultCompany = $reminderCompanies[0]['id'] ?? '';
     const errEl = document.getElementById('error-container');
     const successEl = document.getElementById('success-container');
     const csvInput = document.getElementById('csvFile');
+    const contactsInput = document.getElementById('contactsFile');
     const btnRunWithCsv = document.getElementById('btnRunWithCsv');
-    const btnRunReminders = document.getElementById('btnRunReminders');
+    const btnUploadContacts = document.getElementById('btnUploadContacts');
+    const btnDownloadReport = document.getElementById('btnDownloadReport');
+    const setupStatus = document.getElementById('setupStatus');
     let currentJobId = null;
     let pollTimer = null;
 
     csvInput.addEventListener('change', function() {
         btnRunWithCsv.disabled = !this.files || this.files.length === 0;
     });
+    contactsInput.addEventListener('change', function() {
+        btnUploadContacts.disabled = !this.files || this.files.length === 0;
+    });
 
-    function showOutput(data) {
-        outputCard.style.display = 'block';
-        if (data.success) {
-            outputStatus.textContent = 'Completed';
-            outputStatus.className = 'badge bg-success';
-            successEl.textContent = data.used_csv ? 'CSV processed and reminders sent.' : 'Script finished successfully.';
-            successEl.style.display = 'block';
-        } else {
-            outputStatus.textContent = 'Failed';
-            outputStatus.className = 'badge bg-danger';
-            if (data.error) {
-                let msg = data.error;
-                if (data.paths_tried && data.paths_tried.length) {
-                    msg += '\n\nPaths checked:\n' + data.paths_tried.join('\n');
-                } else if (data.path_checked) {
-                    msg += '\n\nPath checked: ' + data.path_checked;
-                }
-                errEl.textContent = msg;
-                errEl.style.display = 'block';
-            }
-        }
-        outputText.textContent = data.output || '(no output)';
+    function csrfHeaders() {
+        return { 'X-CSRF-Token': typeof csrfToken !== 'undefined' ? csrfToken : '' };
+    }
+
+    function getSelectedCompany() {
+        const el = document.getElementById('reminderCompany');
+        return el ? (el.tagName === 'SELECT' ? el.value : el.getAttribute('value')) : '';
     }
 
     function showJob(job) {
         outputCard.style.display = 'block';
         const st = job.status || 'pending';
+        btnDownloadReport.classList.add('d-none');
         if (st === 'pending') {
             outputStatus.textContent = 'Queued';
             outputStatus.className = 'badge bg-secondary';
-            outputText.textContent = 'Job queued. Waiting for offline runner PC to pick it up...';
+            outputText.textContent = 'OMS has received the file and is starting reminders…';
         } else if (st === 'running') {
             outputStatus.textContent = 'Running';
             outputStatus.className = 'badge bg-primary';
-            let runMsg = 'Runner started the job. BusyPayBot may still be sending on the PC — keep the runner window open.';
-            if (job.started_at) {
-                runMsg += '\nStarted: ' + job.started_at;
-            }
-            runMsg += '\n\nIf this stays running more than ~30 minutes, refresh the page (stale jobs auto-fail) or upload CSV again.';
-            outputText.textContent = runMsg;
+            outputText.textContent = job.output || 'OMS is sending reminders. This can take several minutes.';
         } else if (st === 'completed') {
             outputStatus.textContent = 'Completed';
             outputStatus.className = 'badge bg-success';
-            successEl.textContent = 'Reminders job completed.';
+            successEl.textContent = 'Reminders finished. Download the delivery report for email and WhatsApp status.';
             successEl.style.display = 'block';
             outputText.textContent = job.output || '(no output)';
+            if (job.report_available && job.report_url) {
+                btnDownloadReport.href = job.report_url;
+                btnDownloadReport.classList.remove('d-none');
+            }
         } else if (st === 'failed') {
             outputStatus.textContent = 'Failed';
             outputStatus.className = 'badge bg-danger';
             errEl.textContent = 'Reminders job failed.';
             errEl.style.display = 'block';
             outputText.textContent = job.output || '(no output)';
+            if (job.report_available && job.report_url) {
+                btnDownloadReport.href = job.report_url;
+                btnDownloadReport.classList.remove('d-none');
+            }
         } else {
             outputStatus.textContent = st;
             outputStatus.className = 'badge bg-secondary';
@@ -151,35 +163,96 @@ $defaultCompany = $reminderCompanies[0]['id'] ?? '';
         outputStatus.textContent = 'Running…';
         outputStatus.className = 'badge bg-secondary';
         btn.disabled = true;
+        btnDownloadReport.classList.add('d-none');
     }
 
-    function setDone(btn) {
-        btn.disabled = false;
+    async function loadSetup() {
+        try {
+            const r = await fetch('/api/reminders/setup', { headers: csrfHeaders() });
+            const data = await r.json();
+            if (!data.success) {
+                setupStatus.textContent = data.error || 'Could not check setup.';
+                return;
+            }
+            const lines = (data.companies || []).map(function(c) {
+                const bits = [];
+                bits.push(c.script_found ? 'script ready' : 'script missing');
+                bits.push(c.config_found ? 'config ready' : 'config missing');
+                bits.push(c.contacts_found ? 'contacts ready' : 'contacts missing');
+                bits.push(c.whatsapp_enabled === false ? 'WhatsApp OFF' : 'WhatsApp ON');
+                return '<div><strong>' + c.label + ':</strong> ' + bits.join(' · ') + '</div>';
+            });
+            setupStatus.innerHTML = lines.join('') || 'No reminder companies configured.';
+        } catch (e) {
+            setupStatus.textContent = 'Could not check setup.';
+        }
     }
 
-    function getSelectedCompany() {
-        const el = document.getElementById('reminderCompany');
-        return el ? (el.tagName === 'SELECT' ? el.value : el.getAttribute('value')) : '';
-    }
+    btnUploadContacts.addEventListener('click', async function() {
+        const company = getSelectedCompany();
+        if (!company) {
+            errEl.textContent = 'Choose JLD Minerals or Jaichand Lal Daga.';
+            errEl.style.display = 'block';
+            return;
+        }
+        if (!contactsInput.files || contactsInput.files.length === 0) return;
+        const btn = this;
+        btn.disabled = true;
+        errEl.style.display = 'none';
+        successEl.style.display = 'none';
+        try {
+            const form = new FormData();
+            form.append('company', company);
+            form.append('contacts', contactsInput.files[0]);
+            const r = await fetch('/api/reminders/contacts', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: form
+            });
+            const data = await r.json().catch(function() { return { success: false, error: 'Invalid response' }; });
+            if (!data.success) {
+                errEl.textContent = data.error || 'Could not save contacts.';
+                errEl.style.display = 'block';
+            } else {
+                successEl.textContent = data.message || 'Contacts updated.';
+                successEl.style.display = 'block';
+                contactsInput.value = '';
+                loadSetup();
+            }
+        } catch (e) {
+            errEl.textContent = e.message || 'Could not save contacts.';
+            errEl.style.display = 'block';
+        }
+        btn.disabled = !contactsInput.files || contactsInput.files.length === 0;
+    });
 
     btnRunWithCsv.addEventListener('click', async function() {
         if (!csvInput.files || csvInput.files.length === 0) return;
+        const company = getSelectedCompany();
+        if (!company) {
+            errEl.textContent = 'Choose JLD Minerals or Jaichand Lal Daga for this reminder CSV.';
+            errEl.style.display = 'block';
+            return;
+        }
         const btn = this;
         setRunning(btn);
         try {
             const form = new FormData();
             form.append('csv', csvInput.files[0]);
-            const company = getSelectedCompany();
-            if (company) form.append('company', company);
+            form.append('company', company);
             const r = await fetch('/api/reminders/jobs', {
                 method: 'POST',
-                headers: { 'X-CSRF-Token': typeof csrfToken !== 'undefined' ? csrfToken : '' },
+                headers: csrfHeaders(),
                 body: form
             });
             const data = await r.json().catch(function() { return { success: false, error: 'Invalid response' }; });
             if (!data.success || !data.job) {
-                showOutput(data);
-                setDone(btn);
+                outputStatus.textContent = 'Failed';
+                outputStatus.className = 'badge bg-danger';
+                errEl.textContent = data.error || 'Could not start reminders.';
+                errEl.style.display = 'block';
+                outputText.textContent = data.error || 'Could not start reminders.';
+                btn.disabled = false;
                 return;
             }
             currentJobId = data.job.id;
@@ -190,7 +263,7 @@ $defaultCompany = $reminderCompanies[0]['id'] ?? '';
             pollTimer = setInterval(async function() {
                 if (!currentJobId) return;
                 const rr = await fetch('/api/reminders/jobs/' + encodeURIComponent(currentJobId), {
-                    headers: { 'X-CSRF-Token': typeof csrfToken !== 'undefined' ? csrfToken : '' },
+                    headers: csrfHeaders(),
                 });
                 const st = await rr.json().catch(function() { return null; });
                 if (!st || !st.success || !st.job) return;
@@ -198,8 +271,10 @@ $defaultCompany = $reminderCompanies[0]['id'] ?? '';
                 if (st.job.status === 'completed' || st.job.status === 'failed') {
                     clearInterval(pollTimer);
                     pollTimer = null;
+                    btn.disabled = false;
                 }
             }, 2000);
+            return;
         } catch (e) {
             outputStatus.textContent = 'Error';
             outputStatus.className = 'badge bg-danger';
@@ -207,21 +282,9 @@ $defaultCompany = $reminderCompanies[0]['id'] ?? '';
             errEl.textContent = e.message || 'Failed to run reminders';
             errEl.style.display = 'block';
         }
-        setDone(btn);
+        btn.disabled = false;
     });
 
-    btnRunReminders.addEventListener('click', async function() {
-        const btn = this;
-        setRunning(btn);
-        try {
-            errEl.textContent = 'Upload a CSV to create a reminders job. The "Run without file" option is disabled in offline-runner mode.';
-            errEl.style.display = 'block';
-            outputStatus.textContent = 'Info';
-            outputStatus.className = 'badge bg-secondary';
-            outputText.textContent = 'This setup uses the offline runner PC. Please upload a CSV to proceed.';
-        } finally {
-            setDone(btn);
-        }
-    });
+    loadSetup();
 })();
 </script>

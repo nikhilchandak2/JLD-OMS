@@ -74,6 +74,16 @@ class AccountContextPolicy
             unset($snapshot['competitors']);
         }
 
+        if (!$this->can($role, self::VIEW_CONTEXT)) {
+            $snapshot['context'] = [
+                'filled' => false,
+                'production_capacity_note' => null,
+                'seasonality_note' => null,
+                'updated_at' => null,
+                'updated_by_name' => null,
+            ];
+        }
+
         return $snapshot;
     }
 }

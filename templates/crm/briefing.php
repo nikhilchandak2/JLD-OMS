@@ -19,9 +19,10 @@ $reviewDate = (require dirname(__DIR__, 2) . '/config/briefing.php')['handover_n
 </style>
 
 <div class="briefing-page">
+    <?php include __DIR__ . '/../partials/crm-nav.php'; ?>
     <nav aria-label="breadcrumb" class="mb-2">
         <ol class="breadcrumb mb-0">
-            <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+            <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
             <li class="breadcrumb-item"><a href="/crm/parties/<?= $partyId ?>">Account</a></li>
             <li class="breadcrumb-item active">Briefing</li>
         </ol>

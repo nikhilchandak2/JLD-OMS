@@ -3,12 +3,12 @@
 namespace App\Controllers;
 
 use App\Services\AuthService;
+use App\Support\ReminderCompany;
 
 /**
- * Reminders job queue:
- * - Accounts/Admin upload CSV => create job
- * - Offline runner (on accountant PC) polls next job using REMINDERS_RUNNER_KEY
- * - Runner downloads CSV, runs BusyPayBot locally, posts output back
+ * Reminders jobs:
+ * - Accounts/Admin upload CSV and OMS runs BusyPayBot on this server
+ * - Legacy offline runner endpoints remain for older PC setups
  */
 class RemindersJobsController
 {
@@ -38,7 +38,26 @@ class RemindersJobsController
 
         $company = isset($_POST['company']) ? trim((string) $_POST['company']) : '';
         if ($company === '') {
-            $company = 'jld_minerals';
+            $company = ReminderCompany::fromActiveCompany() ?? '';
+        }
+        if (!ReminderCompany::isValid($company)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Choose JLD Minerals or Jaichand Lal Daga for this reminder CSV.']);
+            return;
+        }
+
+        $script = \App\Support\ReminderRuntime::resolveScript($company);
+        $companyDir = $script ? dirname($script) : \App\Support\ReminderRuntime::companyDir($company);
+        if ($script === null || $companyDir === null || !is_file($companyDir . DIRECTORY_SEPARATOR . 'config.json') || !is_file($companyDir . DIRECTORY_SEPARATOR . 'master_contacts.csv')) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => 'Reminders are not set up for this company on the OMS server yet.']);
+            return;
+        }
+
+        if ($this->companyHasActiveJob($company)) {
+            http_response_code(409);
+            echo json_encode(['success' => false, 'error' => 'Reminders are already running for this company. Wait until that run finishes.']);
+            return;
         }
 
         $finfo = new \finfo(FILEINFO_MIME_TYPE);
@@ -91,7 +110,134 @@ class RemindersJobsController
 
         $this->writeJob($jobsDir, $jobId, $job);
 
+        // OMS runs BusyPayBot on this server. Accountant PC runner is not required.
+        $started = \App\Support\ReminderRuntime::startWorker($jobId);
+        if (!$started) {
+            $job['output'] = 'OMS saved the file. The reminder process will start as soon as the server worker is available.';
+            $this->writeJob($jobsDir, $jobId, $job);
+        }
+
         echo json_encode(['success' => true, 'job' => $this->publicJob($job)]);
+    }
+
+    public function setup(): void
+    {
+        header('Content-Type: application/json');
+
+        $user = $this->authService->getCurrentUser();
+        if (!$user || !$this->authService->hasAnyRole(['admin', 'accounts'])) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Access denied']);
+            return;
+        }
+
+        $companies = [];
+        foreach (ReminderCompany::choices() as $choice) {
+            $id = $choice['id'];
+            $script = \App\Support\ReminderRuntime::resolveScript($id);
+            $dir = $script ? dirname($script) : \App\Support\ReminderRuntime::companyDir($id);
+            $contacts = $dir ? $dir . DIRECTORY_SEPARATOR . 'master_contacts.csv' : '';
+            $config = $dir ? $dir . DIRECTORY_SEPARATOR . 'config.json' : '';
+            $whatsapp = null;
+            if ($config && is_file($config)) {
+                $cfg = json_decode((string) file_get_contents($config), true);
+                if (is_array($cfg) && array_key_exists('WHATSAPP_ENABLED', $cfg)) {
+                    $whatsapp = (bool) $cfg['WHATSAPP_ENABLED'];
+                }
+            }
+            $companies[] = [
+                'id' => $id,
+                'label' => $choice['label'],
+                'script_found' => $script !== null,
+                'config_found' => $config !== '' && is_file($config),
+                'contacts_found' => $contacts !== '' && is_file($contacts),
+                'contacts_updated_at' => ($contacts !== '' && is_file($contacts)) ? gmdate('c', (int) filemtime($contacts)) : null,
+                'whatsapp_enabled' => $whatsapp,
+            ];
+        }
+
+        echo json_encode([
+            'success' => true,
+            'python' => \App\Support\ReminderRuntime::pythonBin(),
+            'companies' => $companies,
+        ]);
+    }
+
+    public function uploadContacts(): void
+    {
+        header('Content-Type: application/json');
+
+        $user = $this->authService->getCurrentUser();
+        if (!$user || !$this->authService->hasAnyRole(['admin', 'accounts'])) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Access denied']);
+            return;
+        }
+
+        $company = isset($_POST['company']) ? trim((string) $_POST['company']) : '';
+        if (!ReminderCompany::isValid($company)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Choose JLD Minerals or Jaichand Lal Daga.']);
+            return;
+        }
+
+        if (empty($_FILES['contacts']['tmp_name']) || !is_uploaded_file($_FILES['contacts']['tmp_name'])) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Contacts CSV is required']);
+            return;
+        }
+
+        $script = \App\Support\ReminderRuntime::resolveScript($company);
+        $dir = $script ? dirname($script) : \App\Support\ReminderRuntime::companyDir($company);
+        if ($dir === null || !is_dir($dir)) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => 'Company reminder folder not found on this server.']);
+            return;
+        }
+
+        $header = (string) file_get_contents($_FILES['contacts']['tmp_name'], false, null, 0, 400);
+        if (stripos($header, 'customer_name') === false) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Contacts CSV must include a customer_name column.']);
+            return;
+        }
+
+        $dest = $dir . DIRECTORY_SEPARATOR . 'master_contacts.csv';
+        if (!move_uploaded_file($_FILES['contacts']['tmp_name'], $dest)) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => 'Failed to save contacts CSV']);
+            return;
+        }
+
+        echo json_encode(['success' => true, 'message' => 'Contacts updated.']);
+    }
+
+    public function report(string $id): void
+    {
+        $user = $this->authService->getCurrentUser();
+        if (!$user || !$this->authService->hasAnyRole(['admin', 'accounts'])) {
+            http_response_code(403);
+            echo 'Access denied';
+            return;
+        }
+
+        if (!\App\Support\ReminderRuntime::isJobId($id)) {
+            http_response_code(404);
+            echo 'Delivery report not found';
+            return;
+        }
+
+        $root = dirname(__DIR__, 2);
+        $path = $root . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'reminders_reports' . DIRECTORY_SEPARATOR . $id . '.pdf';
+        if (!is_file($path)) {
+            http_response_code(404);
+            echo 'Delivery report not found';
+            return;
+        }
+
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: attachment; filename="delivery_report_' . $id . '.pdf"');
+        readfile($path);
     }
 
     public function status(string $id): void
@@ -105,11 +251,22 @@ class RemindersJobsController
             return;
         }
 
+        if (!\App\Support\ReminderRuntime::isJobId($id)) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => 'Job not found']);
+            return;
+        }
+
         $job = $this->readJob($id);
         if ($job === null) {
             http_response_code(404);
             echo json_encode(['success' => false, 'error' => 'Job not found']);
             return;
+        }
+
+        if (($job['status'] ?? '') === 'pending') {
+            \App\Support\ReminderRuntime::startWorker($id);
+            $job = $this->readJob($id) ?? $job;
         }
 
         $job = $this->expireStaleJobIfNeeded($id, $job);
@@ -331,6 +488,31 @@ class RemindersJobsController
         return bin2hex(random_bytes(16));
     }
 
+    private function companyHasActiveJob(string $company): bool
+    {
+        $root = dirname(__DIR__, 2);
+        $jobsDir = $root . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'reminders_jobs';
+        if (!is_dir($jobsDir)) {
+            return false;
+        }
+        foreach (glob($jobsDir . DIRECTORY_SEPARATOR . '*.json') ?: [] as $path) {
+            $job = json_decode((string) file_get_contents($path), true);
+            $jobId = (string) ($job['id'] ?? '');
+            if (!is_array($job) || ($job['company'] ?? '') !== $company || !\App\Support\ReminderRuntime::isJobId($jobId)) {
+                continue;
+            }
+            $status = (string) ($job['status'] ?? '');
+            if ($status === 'pending' || $status === 'running') {
+                $job = $this->expireStaleJobIfNeeded($jobId, $job);
+                $status = (string) ($job['status'] ?? '');
+                if ($status === 'pending' || $status === 'running') {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private function writeJob(string $jobsDir, string $id, array $job): void
     {
         $path = $jobsDir . DIRECTORY_SEPARATOR . $id . '.json';
@@ -363,6 +545,10 @@ class RemindersJobsController
             'success' => $job['success'] ?? null,
             'output' => $job['output'] ?? null,
             'runner' => $job['runner'] ?? null,
+            'report_available' => !empty($job['report']['path']) && is_file((string) $job['report']['path']),
+            'report_url' => (!empty($job['id']) && !empty($job['report']['path']))
+                ? '/api/reminders/jobs/' . rawurlencode((string) $job['id']) . '/report'
+                : null,
             'csv' => [
                 'original_name' => $job['csv']['original_name'] ?? null,
                 'size' => $job['csv']['size'] ?? null,
@@ -425,12 +611,12 @@ class RemindersJobsController
     {
         $raw = $_ENV['REMINDERS_JOB_STALE_MINUTES'] ?? getenv('REMINDERS_JOB_STALE_MINUTES');
         $mins = is_string($raw) || is_numeric($raw) ? (int)$raw : 0;
-        return $mins > 0 ? $mins : 30;
+        return $mins > 0 ? $mins : 180;
     }
 
     private function jobRunningMinutes(array $job): ?int
     {
-        $started = $job['started_at'] ?? null;
+        $started = $job['heartbeat_at'] ?? $job['started_at'] ?? null;
         if (!is_string($started) || $started === '') {
             return null;
         }
@@ -457,7 +643,7 @@ class RemindersJobsController
         $job['success'] = false;
         $job['completed_at'] = gmdate('c');
         $job['exit_code'] = 124;
-        $job['output'] = 'Job timed out (runner stopped or BusyPayBot still running). '
+        $job['output'] = 'Job timed out (OMS reminder process stopped or still running). '
             . "Running for ~{$mins} minutes. Upload CSV again to retry.";
 
         $root = dirname(__DIR__, 2);

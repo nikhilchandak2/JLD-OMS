@@ -1,4 +1,5 @@
 <?php $runId = (int)($run_id ?? 0); ?>
+<?php include __DIR__ . '/../partials/accounts-nav.php'; ?>
 <div class="page-header">
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-0">
@@ -20,8 +21,12 @@
 <div class="d-flex flex-wrap gap-2 mb-3">
     <a class="btn btn-outline-secondary" id="btnRejections" href="/api/data-feeds/runs/<?= $runId ?>/rejections">Download rejection report</a>
     <a class="btn btn-outline-warning" href="/data-feeds/unmatched">Resolve unmatched parties</a>
+    <?php if ((new \App\Services\DataFeedPolicy())->can($user['role'] ?? '', \App\Services\DataFeedPolicy::UPLOAD)): ?>
     <button class="btn btn-outline-primary" type="button" id="btnRevalidate">Re-validate</button>
+    <?php endif; ?>
+    <?php if ((new \App\Services\DataFeedPolicy())->can($user['role'] ?? '', \App\Services\DataFeedPolicy::PROMOTE)): ?>
     <button class="btn btn-primary" type="button" id="btnPromote" disabled>Promote to live tables</button>
+    <?php endif; ?>
 </div>
 
 <div class="card">
@@ -33,14 +38,16 @@
 const runId = <?= $runId ?>;
 
 document.addEventListener('DOMContentLoaded', loadRun);
-document.getElementById('btnRevalidate').addEventListener('click', async () => {
+const revalidateBtn = document.getElementById('btnRevalidate');
+if (revalidateBtn) revalidateBtn.addEventListener('click', async () => {
     try {
         await apiCall('/api/data-feeds/runs/' + runId + '/validate', { method: 'POST' });
         showSuccess('Re-validated.');
         loadRun();
     } catch (e) { showError(e.message); }
 });
-document.getElementById('btnPromote').addEventListener('click', async () => {
+const promoteBtn = document.getElementById('btnPromote');
+if (promoteBtn) promoteBtn.addEventListener('click', async () => {
     if (!confirm('Promote this file? Live tables will change for this business date.')) return;
     try {
         await apiCall('/api/data-feeds/runs/' + runId + '/promote', { method: 'POST' });
@@ -60,13 +67,14 @@ async function loadRun() {
                 <div class="col-md-3"><div class="text-muted small">Feed</div><div>${escapeHtml(run.feed_key)}</div></div>
                 <div class="col-md-3"><div class="text-muted small">Company</div><div>${escapeHtml(run.company_name)}</div></div>
                 <div class="col-md-3"><div class="text-muted small">Business date</div><div>${escapeHtml(run.business_date)}</div></div>
-                <div class="col-md-3"><div class="text-muted small">Status</div><div>${escapeHtml(run.status)}</div></div>
+                <div class="col-md-3"><div class="text-muted small">Status</div><div>${escapeHtml(run.status === 'validated' && Number(run.rows_rejected) > 0 ? 'validated · promote blocked' : run.status)}</div></div>
                 <div class="col-md-3"><div class="text-muted small">File</div><div>${escapeHtml(run.original_filename)}</div></div>
                 <div class="col-md-3"><div class="text-muted small">Rows</div><div>${run.rows_accepted} accepted / ${run.rows_rejected} rejected / ${run.rows_total} total</div></div>
                 <div class="col-md-3"><div class="text-muted small">As of</div><div>${run.as_of ? formatDateTime(run.as_of) : '—'}</div></div>
                 <div class="col-md-3"><div class="text-muted small">Error</div><div>${escapeHtml(run.error_summary || '—')}</div></div>
             </div>`;
-        document.getElementById('btnPromote').disabled = !data.can_promote;
+        const promote = document.getElementById('btnPromote');
+        if (promote) promote.disabled = !data.can_promote;
         const rejected = data.rejected_preview || [];
         if (rejected.length === 0) {
             document.getElementById('rejectedBody').innerHTML = '<p class="text-muted mb-0">No rejected rows.</p>';

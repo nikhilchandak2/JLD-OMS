@@ -9,6 +9,7 @@ use App\Repositories\PayrollRunRepository;
 use App\Repositories\PayrollSalaryStructureRepository;
 use App\Repositories\PayrollStatutoryRuleRepository;
 use App\Support\CompanyContext;
+use App\Support\PayrollCompanyProfile;
 use App\Support\PayrollStatutoryDefaults;
 
 class PayrollService
@@ -43,7 +44,7 @@ class PayrollService
         $asOf = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
         $year = (int)substr($asOf, 0, 4);
         $month = (int)substr($asOf, 5, 2);
-        $est = $this->establishments->findByCompanyId($companyId);
+        $est = $this->getEstablishment($actor, $companyId);
         $headcount = $this->employees->countCovered($companyId, $asOf);
         $run = $this->runs->findByPeriod($companyId, $year, $month);
         $due = $this->dueDates($year, $month);
@@ -55,7 +56,6 @@ class PayrollService
             'headcount' => $headcount,
             'current_run' => $run,
             'due_dates' => $due,
-            'can_edit_rules' => $this->policy->can($actor['role'] ?? null, PayrollPolicy::EDIT_RULES),
         ];
     }
 
@@ -68,13 +68,20 @@ class PayrollService
         $this->policy->assertCan($actor['role'] ?? null, PayrollPolicy::VIEW);
         $companyId = $this->requireCompany($companyId);
         $row = $this->establishments->findByCompanyId($companyId);
-        if (!$row) {
-            $row = $this->establishments->upsertForCompany(
-                $companyId,
-                PayrollStatutoryDefaults::establishmentDefaults('company', 'commercial')
-            );
+        if ($row) {
+            return $row;
         }
-        return $row;
+        $derived = PayrollCompanyProfile::establishmentDefaultsForCompany($companyId);
+        if ($derived) {
+            return $derived;
+        }
+        return [
+            'company_id' => $companyId,
+            'legal_form' => null,
+            'establishment_type' => null,
+            'state' => 'RJ',
+            'derived' => false,
+        ];
     }
 
     /**
@@ -117,7 +124,8 @@ class PayrollService
         $companyId = $this->requireCompany($companyId);
         $rows = $this->employees->listByCompany($companyId, false);
         $asOf = $this->currentPeriodEnd();
-        $est = $this->establishments->findByCompanyId($companyId);
+        $est = $this->establishments->findByCompanyId($companyId)
+            ?? PayrollCompanyProfile::establishmentDefaultsForCompany($companyId);
         $engine = $this->engineForDate($asOf);
         $headcount = $this->employees->countCovered($companyId, $asOf);
         foreach ($rows as &$row) {
@@ -142,10 +150,12 @@ class PayrollService
         if (!$row) {
             throw new PayrollException('Employee not found.');
         }
+        $this->assertActiveCompany((int)$row['company_id']);
         $row['salary_structures'] = $this->salaries->listForEmployee($id);
         $asOf = $this->currentPeriodEnd();
         $salary = $this->salaries->currentAsOf($id, $asOf);
-        $est = $this->establishments->findByCompanyId((int)$row['company_id']);
+        $est = $this->establishments->findByCompanyId((int)$row['company_id'])
+            ?? PayrollCompanyProfile::establishmentDefaultsForCompany((int)$row['company_id']);
         $headcount = $this->employees->countCovered((int)$row['company_id'], $asOf);
         $row['statutory_preview'] = $salary
             ? $this->previewFromEngine($this->engineForDate($asOf), $est, $row, $salary, $asOf, $headcount)
@@ -196,6 +206,7 @@ class PayrollService
         if (!$existing) {
             throw new PayrollException('Employee not found.');
         }
+        $this->assertActiveCompany((int)$existing['company_id']);
         $payload = $this->normaliseEmployee(array_merge($existing, $data), (int)$existing['company_id']);
         try {
             $this->employees->update($id, $payload);
@@ -223,6 +234,7 @@ class PayrollService
         if (!$existing) {
             throw new PayrollException('Employee not found.');
         }
+        $this->assertActiveCompany((int)$existing['company_id']);
         $this->salaries->upsert($employeeId, $this->requireSalary($data));
         return $this->getEmployee($employeeId, $actor);
     }
@@ -233,8 +245,17 @@ class PayrollService
      */
     public function listRules(array $actor): array
     {
-        $this->policy->assertCan($actor['role'] ?? null, PayrollPolicy::VIEW);
+        $this->policy->assertCan($actor['role'] ?? null, PayrollPolicy::EDIT_RULES);
         return $this->rules->listAll();
+    }
+
+    /**
+     * @return array<string, array{title:string, fields:list<array{key:string,label:string,kind:string,suffix?:string}>}>
+     */
+    public function ruleFields(array $actor): array
+    {
+        $this->policy->assertCan($actor['role'] ?? null, PayrollPolicy::EDIT_RULES);
+        return \App\Support\PayrollStatutoryRuleFields::catalog();
     }
 
     /**
@@ -245,8 +266,28 @@ class PayrollService
     public function updateRule(int $id, array $data, array $actor): array
     {
         $this->policy->assertCan($actor['role'] ?? null, PayrollPolicy::EDIT_RULES);
+        $existing = $this->rules->findById($id);
+        if (!$existing) {
+            throw new PayrollException('Rule not found.');
+        }
         try {
-            $row = $this->rules->update($id, $data);
+            $payload = $this->normalizedRulePayload((string)$existing['rule_key'], $data['payload'] ?? $existing['payload']);
+            $from = \App\Support\PayrollStatutoryRuleFields::assertDate(
+                (string)($data['effective_from'] ?? $existing['effective_from']),
+                'Effective from'
+            );
+            $toRaw = array_key_exists('effective_to', $data) ? $data['effective_to'] : ($existing['effective_to'] ?? null);
+            $to = ($toRaw === null || $toRaw === '')
+                ? null
+                : \App\Support\PayrollStatutoryRuleFields::assertDate((string)$toRaw, 'Effective to');
+            $this->assertRuleDates((string)$existing['rule_key'], $from, $to, $id);
+            $row = $this->rules->update($id, [
+                'label' => trim((string)($data['label'] ?? $existing['label'])),
+                'effective_from' => $from,
+                'effective_to' => $to,
+                'payload' => $payload,
+                'notes' => $data['notes'] ?? $existing['notes'],
+            ]);
         } catch (\InvalidArgumentException $e) {
             throw new PayrollException($e->getMessage());
         }
@@ -254,6 +295,97 @@ class PayrollService
             throw new PayrollException('Rule not found.');
         }
         return $row;
+    }
+
+    /**
+     * @param array<string,mixed> $data
+     * @param array{id:int,role:?string} $actor
+     * @return array<string,mixed>
+     */
+    public function createRule(array $data, array $actor): array
+    {
+        $this->policy->assertCan($actor['role'] ?? null, PayrollPolicy::EDIT_RULES);
+        $this->database->beginTransaction();
+        try {
+            $ruleKey = (string)($data['rule_key'] ?? '');
+            $payload = $this->normalizedRulePayload($ruleKey, $data['payload'] ?? []);
+            $from = \App\Support\PayrollStatutoryRuleFields::assertDate((string)($data['effective_from'] ?? ''), 'Effective from');
+            $toRaw = $data['effective_to'] ?? null;
+            $to = ($toRaw === null || $toRaw === '')
+                ? null
+                : \App\Support\PayrollStatutoryRuleFields::assertDate((string)$toRaw, 'Effective to');
+            $label = trim((string)($data['label'] ?? ''));
+            if ($label === '') {
+                $label = \App\Support\PayrollStatutoryRuleFields::catalog()[$ruleKey]['title'] ?? $ruleKey;
+            }
+            $this->closePreviousRule($ruleKey, $from);
+            $this->assertRuleDates($ruleKey, $from, $to, null);
+            $created = $this->rules->create([
+                'rule_key' => $ruleKey,
+                'label' => $label,
+                'effective_from' => $from,
+                'effective_to' => $to,
+                'payload' => $payload,
+                'notes' => $data['notes'] ?? null,
+            ]);
+            $this->database->commit();
+            return $created;
+        } catch (\InvalidArgumentException $e) {
+            $this->database->rollback();
+            throw new PayrollException($e->getMessage());
+        } catch (\Throwable $e) {
+            $this->database->rollback();
+            throw $e;
+        }
+    }
+
+    /**
+     * @param mixed $payload
+     * @return array<string,mixed>
+     */
+    private function normalizedRulePayload(string $ruleKey, mixed $payload): array
+    {
+        if (is_string($payload)) {
+            $decoded = json_decode($payload, true);
+            $payload = is_array($decoded) ? $decoded : null;
+        }
+        if (!is_array($payload)) {
+            throw new \InvalidArgumentException('Enter the rule amounts in the form fields.');
+        }
+        return \App\Support\PayrollStatutoryRuleFields::normalize($ruleKey, $payload);
+    }
+
+    private function assertRuleDates(string $ruleKey, string $from, ?string $to, ?int $ignoreId): void
+    {
+        if ($to !== null && $to < $from) {
+            throw new \InvalidArgumentException('Effective to cannot be before effective from.');
+        }
+        foreach ($this->rules->listByKey($ruleKey) as $row) {
+            if ($ignoreId !== null && (int)$row['id'] === $ignoreId) {
+                continue;
+            }
+            $otherFrom = (string)$row['effective_from'];
+            $otherTo = $row['effective_to'] !== null && $row['effective_to'] !== '' ? (string)$row['effective_to'] : null;
+            $endsAfterOtherStarts = $to === null || $to >= $otherFrom;
+            $otherEndsAfterThisStarts = $otherTo === null || $otherTo >= $from;
+            if ($endsAfterOtherStarts && $otherEndsAfterThisStarts) {
+                throw new \InvalidArgumentException('That date range overlaps another ' . $ruleKey . ' rule.');
+            }
+        }
+    }
+
+    private function closePreviousRule(string $ruleKey, string $from): void
+    {
+        $previousEnd = (new \DateTimeImmutable($from))->modify('-1 day')->format('Y-m-d');
+        foreach ($this->rules->listByKey($ruleKey) as $row) {
+            $open = $row['effective_to'] === null || $row['effective_to'] === '';
+            if ($open && (string)$row['effective_from'] < $from) {
+                $this->rules->update((int)$row['id'], [
+                    'effective_to' => $previousEnd,
+                    'payload' => $row['payload'],
+                ]);
+            }
+        }
     }
 
     /**
@@ -400,6 +532,13 @@ class PayrollService
             'code_wages' => $result['code_wages'],
             'reasons' => $result['reasons'],
         ];
+    }
+
+    private function assertActiveCompany(int $companyId): void
+    {
+        if ($companyId !== $this->requireCompany(null)) {
+            throw new PayrollException('This payroll record belongs to another company. Switch company and try again.');
+        }
     }
 
     private function requireCompany(?int $companyId): int

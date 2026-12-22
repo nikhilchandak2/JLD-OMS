@@ -35,8 +35,15 @@ foreach ($keys as $key) {
 
 $bundled = $root . '/scripts/send_reminders.py';
 $paths[] = $bundled;
+$paths[] = $root . '/BusyPayBot/JLD Minerals Private Limited/main.py';
+$paths[] = $root . '/BusyPayBot/Jaichand Lal Daga/main.py';
+$paths[] = $root . '/BusyPayBot/JLD Minerals Private Limited/config.json';
+$paths[] = $root . '/BusyPayBot/Jaichand Lal Daga/config.json';
+$paths[] = $root . '/BusyPayBot/JLD Minerals Private Limited/master_contacts.csv';
+$paths[] = $root . '/BusyPayBot/Jaichand Lal Daga/master_contacts.csv';
 
 echo "\nPath checks:\n";
+$missing = 0;
 foreach (array_unique($paths) as $path) {
     $exists = is_file($path);
     $readable = $exists && is_readable($path);
@@ -45,4 +52,49 @@ foreach (array_unique($paths) as $path) {
         echo '  (not readable by PHP)';
     }
     echo "\n";
+    if (!$exists || !$readable) {
+        $missing++;
+    }
 }
+
+$python = \App\Support\ReminderRuntime::pythonBin();
+echo "\nPython: {$python}\n";
+$versionCmd = escapeshellarg($python) . ' --version';
+$versionOut = [];
+$versionCode = 1;
+@exec($versionCmd . ' 2>&1', $versionOut, $versionCode);
+echo ($versionCode === 0 ? 'OK  ' : 'MISS') . '  ' . trim(implode(' ', $versionOut)) . "\n";
+if ($versionCode !== 0) {
+    $missing++;
+}
+
+$importCmd = escapeshellarg($python) . ' -c ' . escapeshellarg('import twilio, reportlab, boto3, pandas, requests');
+$importOut = [];
+$importCode = 1;
+@exec($importCmd . ' 2>&1', $importOut, $importCode);
+echo ($importCode === 0 ? 'OK  ' : 'MISS') . "  Python reminder packages\n";
+if ($importCode !== 0 && $importOut) {
+    echo '      ' . trim(implode("\n      ", $importOut)) . "\n";
+}
+if ($importCode !== 0) {
+    $missing++;
+}
+
+foreach ([
+    $root . '/storage/reminders_uploads',
+    $root . '/storage/reminders_jobs',
+    $root . '/storage/reminders_reports',
+    $root . '/storage/logs',
+] as $dir) {
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0775, true);
+    }
+    $writable = is_dir($dir) && is_writable($dir);
+    echo ($writable ? 'OK  ' : 'MISS') . '  writable ' . $dir . "\n";
+    if (!$writable) {
+        $missing++;
+    }
+}
+
+echo $missing === 0 ? "\nReminders setup looks ready.\n" : "\nReminders setup is incomplete ({$missing} checks failed).\n";
+exit($missing === 0 ? 0 : 1);

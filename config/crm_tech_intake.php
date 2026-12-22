@@ -47,7 +47,7 @@ return [
     'profile_groups' => [
         [
             'key' => 'site',
-            'label' => 'Customer and site',
+            'label' => 'Company',
             'fields' => [
                 ['key' => 'company_legal_name', 'label' => 'Company / legal name', 'help' => 'Legal name of the customer', 'type' => 'text'],
                 ['key' => 'customer_code_owner', 'label' => 'Customer code / account owner', 'help' => 'Internal customer reference and relationship owner', 'type' => 'text'],

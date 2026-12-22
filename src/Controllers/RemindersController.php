@@ -60,6 +60,14 @@ class RemindersController
                 }
             }
         }
+        if ($company === '') {
+            $company = \App\Support\ReminderCompany::fromActiveCompany() ?? '';
+        }
+        if (!\App\Support\ReminderCompany::isValid($company)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Choose JLD Minerals or Jaichand Lal Daga for this reminder CSV.']);
+            return;
+        }
 
         $projectRoot = dirname(__DIR__, 2);
         $candidates = $this->buildScriptCandidates($projectRoot, $company);

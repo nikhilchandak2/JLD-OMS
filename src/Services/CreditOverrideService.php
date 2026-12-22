@@ -6,6 +6,7 @@ use App\Core\Database;
 use App\Repositories\AuditLogRepository;
 use App\Repositories\CreditOverrideEventRepository;
 use App\Repositories\CreditOverrideRequestRepository;
+use App\Support\CompanyContext;
 use App\Support\OrderSchema;
 use App\Support\TableSchema;
 
@@ -138,7 +139,7 @@ class CreditOverrideService
      */
     public function ensureForDealAdvance(array $deal, array $actor): void
     {
-        $companyId = (int)($deal['company_id'] ?? 0);
+        $companyId = CompanyContext::companyIdOrActive((int)($deal['company_id'] ?? 0));
         if ($companyId <= 0) {
             $row = $this->database->fetch(TableSchema::firstActiveCompanyIdSql());
             $companyId = (int)($row['id'] ?? 0);

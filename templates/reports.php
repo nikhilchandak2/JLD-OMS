@@ -1,16 +1,21 @@
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h1><i class="bi bi-graph-up"></i> Reports</h1>
-    <?php if (!empty($active_company['name'])): ?>
-    <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
-        <i class="bi bi-building me-1"></i><?= htmlspecialchars($active_company['name']) ?>
-    </span>
-    <?php endif; ?>
+<?php include __DIR__ . '/partials/reports-nav.php'; ?>
+<?php include __DIR__ . '/partials/reports-dates.php'; ?>
+<div class="page-header mb-3">
+    <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
+        <div>
+            <h1 class="page-title mb-1">Party-wise report</h1>
+            <p class="page-subtitle mb-0">Ordered, dispatched, and pending trucks for the company selected in the header. Generate applies the dates; paging and export keep that same scope.</p>
+        </div>
+        <?php if (!empty($active_company['name'])): ?>
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
+            <i class="bi bi-building me-1"></i><?= htmlspecialchars($active_company['name']) ?>
+        </span>
+        <?php endif; ?>
+    </div>
 </div>
 
-<?php include __DIR__ . '/partials/reports-nav.php'; ?>
-
 <div id="error-container" class="error-message"></div>
-<div id="success-container" class="error-message"></div>
+<div id="success-container" class="mb-3"></div>
 
 <!-- Filters Card -->
 <div class="card mb-4">
@@ -21,11 +26,11 @@
         <div class="row g-3">
             <div class="col-md-3">
                 <label for="reportStartDate" class="form-label">Start Date</label>
-                <input type="date" class="form-control" id="reportStartDate" value="<?= date('Y-m-d', strtotime('-30 days')) ?>">
+                <input type="date" class="form-control" id="reportStartDate" value="<?= htmlspecialchars($omsStart30) ?>">
             </div>
             <div class="col-md-3">
                 <label for="reportEndDate" class="form-label">End Date</label>
-                <input type="date" class="form-control" id="reportEndDate" value="<?= date('Y-m-d') ?>">
+                <input type="date" class="form-control" id="reportEndDate" value="<?= htmlspecialchars($omsToday) ?>">
             </div>
             <div class="col-md-3">
                 <label for="reportParty" class="form-label">Party</label>
@@ -72,7 +77,7 @@
     <!-- Grand Total Summary -->
     <div class="card mt-4" id="grandTotalCard" style="display: none;">
         <div class="card-header bg-dark text-white">
-            <h6 class="mb-0"><i class="bi bi-calculator"></i> Grand Total Summary</h6>
+            <h6 class="mb-0"><i class="bi bi-calculator"></i> Grand Total (all filtered orders)</h6>
         </div>
         <div class="card-body">
             <div class="row text-center">
@@ -101,8 +106,14 @@
 </div>
 
 <script>
-let currentReportPage = 0;
+let appliedReportFilters = null;
 const reportPageSize = 50;
+
+function reportText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, function (ch) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+    });
+}
 
 async function loadParties() {
     try {
@@ -119,9 +130,14 @@ async function loadParties() {
     }
 }
 
-async function loadReport(page = 0) {
-    const startDate = document.getElementById('reportStartDate').value;
-    const endDate = document.getElementById('reportEndDate').value;
+async function loadReport(page = null) {
+    // Only Generate Report applies new form values. Paging and exports use the displayed scope.
+    const filters = page === null ? {
+        start_date: document.getElementById('reportStartDate').value,
+        end_date: document.getElementById('reportEndDate').value,
+        party_id: document.getElementById('reportParty').value
+    } : appliedReportFilters;
+    const {start_date: startDate, end_date: endDate} = filters;
     
     if (!startDate || !endDate) {
         showError('Please select both start and end dates');
@@ -141,22 +157,19 @@ async function loadReport(page = 0) {
     
     try {
         const params = new URLSearchParams({
-            start_date: startDate,
-            end_date: endDate,
+            ...filters,
             limit: reportPageSize,
-            offset: page * reportPageSize
+            offset: (page ?? 0) * reportPageSize
         });
         
-        const party = document.getElementById('reportParty').value;
-        if (party) params.append('party_id', party);
-        
         const response = await apiCall(`/api/reports/partywise?${params}`);
-        
-        updateReportTable(response.data);
+        appliedReportFilters = {...filters};
+        if (response.filters.company_id) appliedReportFilters.company_id = response.filters.company_id;
+
+        updateReportTable(response.data, response.totals);
         updateReportPagination(response.pagination);
         
         results.style.display = 'block';
-        currentReportPage = page;
         
     } catch (error) {
         showError(error.message);
@@ -165,7 +178,7 @@ async function loadReport(page = 0) {
     }
 }
 
-function updateReportTable(data) {
+function updateReportTable(data, totals) {
     const companyTablesContainer = document.getElementById('companyTables');
     const grandTotalCard = document.getElementById('grandTotalCard');
     
@@ -174,10 +187,6 @@ function updateReportTable(data) {
         grandTotalCard.style.display = 'none';
         return;
     }
-    
-    let totalOrdered = 0;
-    let totalDispatched = 0;
-    let totalPending = 0;
     
     // Group data by company
     const groupedData = {};
@@ -202,8 +211,8 @@ function updateReportTable(data) {
             <div class="card mb-4">
                 <div class="card-header bg-primary text-white">
                     <h6 class="mb-0">
-                        <i class="bi bi-building"></i> ${companyName}
-                        <small class="float-end">${companyData.length} orders</small>
+                        <i class="bi bi-building"></i> ${reportText(companyName)}
+                        <small class="float-end">${companyData.length} ${companyData.length === 1 ? 'order' : 'orders'} on this page</small>
                     </h6>
                 </div>
                 <div class="card-body p-0">
@@ -245,9 +254,9 @@ function updateReportTable(data) {
             
             allTables += `
                 <tr>
-                    <td style="padding: 12px 8px; text-align: center; vertical-align: middle;">${row.party_name}</td>
-                    <td style="padding: 12px 8px; text-align: center; vertical-align: middle;"><strong>${row.order_no}</strong></td>
-                    <td style="padding: 12px 8px; text-align: center; vertical-align: middle;">${row.product_name}</td>
+                    <td style="padding: 12px 8px; text-align: center; vertical-align: middle;">${reportText(row.party_name)}</td>
+                    <td style="padding: 12px 8px; text-align: center; vertical-align: middle;"><strong>${reportText(row.order_no)}</strong></td>
+                    <td style="padding: 12px 8px; text-align: center; vertical-align: middle;">${reportText(row.product_name)}</td>
                     <td style="padding: 12px 8px; text-align: center; vertical-align: middle;">${priorityBadge}</td>
                     <td style="padding: 12px 8px; text-align: center; vertical-align: middle; font-weight: bold;">${row.ordered_trucks}</td>
                     <td style="padding: 12px 8px; text-align: center; vertical-align: middle; font-weight: bold;">${row.dispatched_trucks}</td>
@@ -261,7 +270,7 @@ function updateReportTable(data) {
                             </tbody>
                             <tfoot class="table-secondary">
                                 <tr class="fw-bold border-top border-2">
-                                    <td colspan="4" style="padding: 15px 8px; text-align: center; font-weight: bold; vertical-align: middle;">Company Total:</td>
+                                    <td colspan="4" style="padding: 15px 8px; text-align: center; font-weight: bold; vertical-align: middle;">Company subtotal (this page):</td>
                                     <td style="padding: 15px 8px; text-align: center; font-weight: bold; color: #0d6efd; vertical-align: middle;">${companyOrdered}</td>
                                     <td style="padding: 15px 8px; text-align: center; font-weight: bold; color: #198754; vertical-align: middle;">${companyDispatched}</td>
                                     <td style="padding: 15px 8px; text-align: center; font-weight: bold; color: #fd7e14; vertical-align: middle;">${companyPending}</td>
@@ -272,19 +281,15 @@ function updateReportTable(data) {
                 </div>
             </div>
         `;
-        
-        totalOrdered += companyOrdered;
-        totalDispatched += companyDispatched;
-        totalPending += companyPending;
     });
     
     // Update the DOM
     companyTablesContainer.innerHTML = allTables;
     
     // Update grand total summary
-    document.getElementById('grandTotalOrdered').textContent = totalOrdered;
-    document.getElementById('grandTotalDispatched').textContent = totalDispatched;
-    document.getElementById('grandTotalPending').textContent = totalPending;
+    document.getElementById('grandTotalOrdered').textContent = totals.ordered_trucks;
+    document.getElementById('grandTotalDispatched').textContent = totals.dispatched_trucks;
+    document.getElementById('grandTotalPending').textContent = totals.pending_trucks;
     grandTotalCard.style.display = 'block';
 }
 
@@ -335,23 +340,14 @@ function updateReportPagination(pagination) {
 }
 
 async function exportReport(format) {
-    const startDate = document.getElementById('reportStartDate').value;
-    const endDate = document.getElementById('reportEndDate').value;
-    
-    if (!startDate || !endDate) {
+    if (!appliedReportFilters) {
         showError('Please generate a report first');
         return;
     }
     
     try {
-        const params = new URLSearchParams({
-            format: format,
-            start_date: startDate,
-            end_date: endDate
-        });
-        
-        const party = document.getElementById('reportParty').value;
-        if (party) params.append('party_id', party);
+        const {start_date: startDate, end_date: endDate} = appliedReportFilters;
+        const params = new URLSearchParams({...appliedReportFilters, format});
         
         const url = `/api/reports/partywise/export?${params}`;
         
@@ -373,5 +369,6 @@ async function exportReport(format) {
 // Load parties on page load
 document.addEventListener('DOMContentLoaded', function() {
     loadParties();
+    loadReport();
 });
 </script>

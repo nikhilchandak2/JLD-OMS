@@ -162,6 +162,22 @@ class ForecastTest extends DatabaseTestCase
         self::assertSame(18.0, $saved[0]['qty_low_tonnes']);
     }
 
+    public function testActualsShowForecastLinesBeforeTheNightlyRebuild(): void
+    {
+        $partyId = $this->createParty();
+        $this->createGrade('J-11');
+        $period = $this->forecasts->openPeriod('2026-08', $this->admin);
+        $this->forecasts->savePartyLines((int)$period['id'], $partyId, [
+            ['grade_code' => 'J-11', 'qty_low_tonnes' => 10, 'qty_high_tonnes' => 20],
+        ], $this->admin);
+
+        $actuals = $this->forecasts->actuals($this->admin, '2026-08');
+        self::assertNotEmpty($actuals['by_grade']);
+        self::assertSame('J-11', $actuals['by_grade'][0]['grade_code']);
+        self::assertEqualsWithDelta(10.0, (float)$actuals['by_grade'][0]['forecast_low'], 0.01);
+        self::assertNotEmpty($actuals['by_account']);
+    }
+
     public function testNightlyActualsAndForecastGapFlag(): void
     {
         $partyId = $this->createParty();
@@ -228,6 +244,14 @@ class ForecastTest extends DatabaseTestCase
     {
         $this->expectException(ForecastAuthorizationException::class);
         $this->forecasts->openPeriod('2026-09', $this->actor('sales'));
+    }
+
+    public function testWorksheetOpensTheCurrentMonthForSales(): void
+    {
+        $rep = $this->actor('sales');
+        $sheet = $this->forecasts->worksheet($rep, '2026-08', self::AS_OF);
+        self::assertSame('2026-08', $sheet['period']['year_month'] ?? $sheet['period']['period_month'] ?? null);
+        self::assertSame('open', $sheet['period']['status']);
     }
 
     private function actor(string $role): array

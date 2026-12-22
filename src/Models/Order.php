@@ -42,6 +42,7 @@ class Order
     public array $creditNotes = [];
     public string $creditGateStatus = 'cleared';
     public ?int $creditOverrideRequestId = null;
+    public ?int $dealId = null;
     
     public function __construct(array $data = [])
     {
@@ -92,10 +93,13 @@ class Order
         $this->totalDispatchedWeight = (float)($data['total_dispatched_weight'] ?? 0);
         $this->pendingTrucks = $this->orderQtyTrucks - $this->totalDispatched;
         $plannedWeight = (float)($this->orderWeightTons ?? 0);
-        $this->pendingWeightTons = max(0, $plannedWeight - $this->totalDispatchedWeight);
+        $this->pendingWeightTons = max(0, round($plannedWeight - $this->totalDispatchedWeight, 3));
         $this->creditGateStatus = $data['credit_gate_status'] ?? 'cleared';
         $this->creditOverrideRequestId = isset($data['credit_override_request_id']) && $data['credit_override_request_id'] !== '' && $data['credit_override_request_id'] !== null
             ? (int)$data['credit_override_request_id']
+            : null;
+        $this->dealId = isset($data['deal_id']) && $data['deal_id'] !== '' && $data['deal_id'] !== null
+            ? (int)$data['deal_id']
             : null;
     }
     
@@ -140,6 +144,7 @@ class Order
             'credit_notes' => $this->creditNotes ?? [],
             'credit_gate_status' => $this->creditGateStatus,
             'credit_override_request_id' => $this->creditOverrideRequestId,
+            'deal_id' => $this->dealId,
         ];
     }
     
@@ -156,6 +161,11 @@ class Order
     public function canDispatch(int $quantity): bool
     {
         return ($this->totalDispatched + $quantity) <= $this->orderQtyTrucks;
+    }
+
+    public function creditAllowsDispatch(): bool
+    {
+        return !in_array($this->creditGateStatus ?? 'cleared', ['blocked', 'pending_director'], true);
     }
     
     public function updateStatus(): string

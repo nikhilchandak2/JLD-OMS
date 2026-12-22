@@ -39,6 +39,36 @@ class PartyRepository
         return $row ? new Party($row) : null;
     }
 
+    /**
+     * Live last-order and last-visit dates from operational tables.
+     *
+     * @return array{last_order_date:?string,last_visit_date:?string}
+     */
+    public function activityDates(int $partyId): array
+    {
+        $lastOrder = null;
+        $lastVisit = null;
+        if (TableSchema::hasTable('orders')) {
+            $row = $this->database->fetch(
+                "SELECT MAX(order_date) AS last_order_date FROM orders WHERE party_id = ?",
+                [$partyId]
+            );
+            $lastOrder = $row['last_order_date'] ?? null;
+        }
+        if (TableSchema::hasTable('crm_visits') && TableSchema::hasColumn('crm_visits', 'visit_date')) {
+            $row = $this->database->fetch(
+                "SELECT MAX(visit_date) AS last_visit_date FROM crm_visits WHERE party_id = ?",
+                [$partyId]
+            );
+            $lastVisit = $row['last_visit_date'] ?? null;
+        }
+
+        return [
+            'last_order_date' => $lastOrder ? (string)$lastOrder : null,
+            'last_visit_date' => $lastVisit ? (string)$lastVisit : null,
+        ];
+    }
+
     public function findByName(string $name): ?Party
     {
         $sql = "SELECT * FROM parties WHERE name = ?";

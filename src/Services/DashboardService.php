@@ -3,6 +3,10 @@
 namespace App\Services;
 
 use App\Core\Database;
+use App\Repositories\BusyDailyInvoiceRepository;
+use App\Repositories\CreditOverrideRequestRepository;
+use App\Repositories\OrderRepository;
+use App\Support\DispatchSchema;
 use App\Support\TableSchema;
 
 class DashboardService
@@ -39,11 +43,7 @@ class DashboardService
                    GROUP_CONCAT(o.order_no ORDER BY o.order_date DESC, o.id DESC SEPARATOR ', ') AS order_numbers
             FROM orders o
             JOIN parties pt ON o.party_id = pt.id
-            LEFT JOIN (
-                SELECT order_id, SUM(dispatch_qty_trucks) AS total_dispatched
-                FROM dispatches
-                GROUP BY order_id
-            ) d ON o.id = d.order_id
+            LEFT JOIN (" . DispatchSchema::activeTrucksByOrderSql() . ") d ON o.id = d.order_id
             WHERE o.order_date BETWEEN ? AND ?
         ";
         $params = [$startDate, $endDate];
@@ -67,11 +67,7 @@ class DashboardService
                    COALESCE(SUM(d.total_dispatched), 0) AS total_dispatched
             FROM companies c
             LEFT JOIN orders o ON c.id = o.company_id AND o.order_date BETWEEN ? AND ?
-            LEFT JOIN (
-                SELECT order_id, SUM(dispatch_qty_trucks) AS total_dispatched
-                FROM dispatches
-                GROUP BY order_id
-            ) d ON o.id = d.order_id
+            LEFT JOIN (" . DispatchSchema::activeTrucksByOrderSql() . ") d ON o.id = d.order_id
             WHERE " . (TableSchema::hasColumn('companies', 'status') ? "c.status = 'active'" : '1=1') . "
         ";
         $params = [$startDate, $endDate];
@@ -93,11 +89,7 @@ class DashboardService
                    (SUM(o.order_qty_trucks) - COALESCE(SUM(d.total_dispatched), 0)) AS pending_trucks
             FROM orders o
             JOIN products p ON o.product_id = p.id
-            LEFT JOIN (
-                SELECT order_id, SUM(dispatch_qty_trucks) AS total_dispatched
-                FROM dispatches
-                GROUP BY order_id
-            ) d ON o.id = d.order_id
+            LEFT JOIN (" . DispatchSchema::activeTrucksByOrderSql() . ") d ON o.id = d.order_id
             WHERE o.order_date BETWEEN ? AND ?
         ";
         $params = [$startDate, $endDate];
@@ -144,22 +136,15 @@ class DashboardService
             WHERE {$orderWhere}
         ", $orderParams);
 
-        if ($companyId !== null && $companyId > 0) {
-            $dispatchSummary = $this->database->fetch("
-                SELECT COUNT(*) as total_dispatches,
-                       SUM(d.dispatch_qty_trucks) as total_trucks_dispatched
-                FROM dispatches d
-                JOIN orders o ON d.order_id = o.id
-                WHERE d.dispatch_date BETWEEN ? AND ? AND o.company_id = ?
-            ", [$startDate, $endDate, $companyId]);
-        } else {
-            $dispatchSummary = $this->database->fetch("
-                SELECT COUNT(*) as total_dispatches,
-                       SUM(dispatch_qty_trucks) as total_trucks_dispatched
-                FROM dispatches
-                WHERE dispatch_date BETWEEN ? AND ?
-            ", [$startDate, $endDate]);
-        }
+        $companyFilter = $companyId !== null && $companyId > 0 ? ' AND o.company_id = ?' : '';
+        $active = DispatchSchema::activeDispatchWhere('d');
+        $dispatchSummary = $this->database->fetch("
+            SELECT COUNT(*) as total_dispatches,
+                   SUM(d.dispatch_qty_trucks) as total_trucks_dispatched
+            FROM dispatches d
+            JOIN orders o ON d.order_id = o.id
+            WHERE d.dispatch_date BETWEEN ? AND ? AND {$active}{$companyFilter}
+        ", $orderParams);
         
         $statusBreakdown = $this->database->fetchAll("
             SELECT status, COUNT(*) as count
@@ -199,82 +184,57 @@ class DashboardService
         ];
     }
     
-    public function getSummaryStats(?int $companyId = null): array
+    public function getSummaryStats(?int $companyId = null, bool $includeWork = false): array
     {
-        $orderFilter = $companyId !== null && $companyId > 0 ? " WHERE company_id = {$companyId}" : '';
-        $orderAnd = $companyId !== null && $companyId > 0 ? " AND company_id = {$companyId}" : '';
-
-        $totalOrders = $this->database->fetch("SELECT COUNT(*) as count FROM orders{$orderFilter}")['count'];
-        if ($companyId !== null && $companyId > 0) {
-            $totalDispatches = $this->database->fetch("
-                SELECT COUNT(*) as count FROM dispatches d JOIN orders o ON d.order_id = o.id WHERE o.company_id = ?
-            ", [$companyId])['count'];
-        } else {
-            $totalDispatches = $this->database->fetch("SELECT COUNT(*) as count FROM dispatches")['count'];
-        }
+        $now = new \DateTimeImmutable();
+        $today = $now->format('Y-m-d');
+        $scoped = $companyId !== null && $companyId > 0;
+        [$from, $where, $params] = OrderRepository::listingSql($scoped ? ['company_id' => $companyId] : []);
+        $orders = $this->database->fetch("
+            SELECT COUNT(*) AS total,
+                   COUNT(CASE WHEN o.status IN ('pending', 'partial') THEN 1 END) AS pending,
+                   COUNT(CASE WHEN o.order_date = ? THEN 1 END) AS today,
+                   COUNT(CASE WHEN o.order_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) THEN 1 END) AS recent
+            {$from} WHERE {$where}
+        ", [$today, ...$params]);
+        $active = DispatchSchema::activeDispatchWhere('d');
+        $companyFilter = $scoped ? ' AND o.company_id = ?' : '';
+        $dispatchCounts = $this->database->fetch("
+            SELECT COUNT(*) AS total,
+                   COUNT(CASE WHEN d.dispatch_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) THEN 1 END) AS recent
+            FROM dispatches d
+            JOIN orders o ON d.order_id = o.id
+            WHERE {$active}{$companyFilter}
+        ", $scoped ? [$companyId] : []);
+        $totalDispatches = $dispatchCounts['total'];
+        $recentDispatches = $dispatchCounts['recent'];
         $totalParties = $this->database->fetch("SELECT COUNT(*) as count FROM parties WHERE is_active = 1")['count'];
         $totalProducts = $this->database->fetch("SELECT COUNT(*) as count FROM products WHERE is_active = 1")['count'];
         
-        $recentOrders = $this->database->fetch("
-            SELECT COUNT(*) as count 
-            FROM orders 
-            WHERE order_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY){$orderAnd}
-        ")['count'];
-        
-        if ($companyId !== null && $companyId > 0) {
-            $recentDispatches = $this->database->fetch("
-                SELECT COUNT(*) as count 
-                FROM dispatches d
-                JOIN orders o ON d.order_id = o.id
-                WHERE d.dispatch_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) AND o.company_id = ?
-            ", [$companyId])['count'];
-        } else {
-            $recentDispatches = $this->database->fetch("
-                SELECT COUNT(*) as count 
-                FROM dispatches 
-                WHERE dispatch_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
-            ")['count'];
-        }
-        
-        $pendingOrders = $this->database->fetch("
-            SELECT COUNT(*) as count 
-            FROM orders 
-            WHERE status IN ('pending', 'partial'){$orderAnd}
-        ")['count'];
-        
-        $totalVehicles = 0;
-        $activeVehicles = 0;
-        $totalTrips = 0;
-        $todayTrips = 0;
+        $totalVehicles = $activeVehicles = $totalTrips = $todayTrips = null;
         try {
-            $totalVehicles = (int)($this->database->fetch("SELECT COUNT(*) as count FROM vehicles")['count'] ?? 0);
-            $activeVehicles = $totalVehicles;
-            $vehicleStatus = $this->database->fetch(
-                "SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS
-                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'vehicles' AND COLUMN_NAME = 'status'"
-            );
-            if ((int)($vehicleStatus['c'] ?? 0) > 0) {
-                $activeVehicles = (int)($this->database->fetch("SELECT COUNT(*) as count FROM vehicles WHERE status = 'active'")['count'] ?? 0);
+            if (TableSchema::hasTable('vehicles')) {
+                $totalVehicles = (int)$this->database->fetch("SELECT COUNT(*) AS count FROM vehicles")['count'];
+                if (TableSchema::hasColumn('vehicles', 'status')) {
+                    $activeVehicles = (int)$this->database->fetch("SELECT COUNT(*) AS count FROM vehicles WHERE status = 'active'")['count'];
+                }
             }
-            $totalTrips = (int)($this->database->fetch("SELECT COUNT(*) as count FROM vehicle_trips")['count'] ?? 0);
-            $startCol = $this->database->fetch(
-                "SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS
-                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'vehicle_trips' AND COLUMN_NAME = 'start_time'"
-            );
-            if ((int)($startCol['c'] ?? 0) > 0) {
-                $todayTrips = (int)($this->database->fetch("
-                    SELECT COUNT(*) as count
-                    FROM vehicle_trips
-                    WHERE DATE(start_time) = CURDATE()
-                ")['count'] ?? 0);
+            if (TableSchema::hasTable('vehicle_trips')) {
+                $totalTrips = (int)$this->database->fetch("SELECT COUNT(*) AS count FROM vehicle_trips")['count'];
+                if (TableSchema::hasColumn('vehicle_trips', 'start_time')) {
+                    $todayTrips = (int)$this->database->fetch("
+                        SELECT COUNT(*) AS count FROM vehicle_trips
+                        WHERE start_time >= ? AND start_time < DATE_ADD(?, INTERVAL 1 DAY)
+                    ", [$today, $today])['count'];
+                }
             }
         } catch (\Throwable $e) {
             // Tracking tables vary by environment; the ops dashboard must still load.
         }
         
-        return [
+        $summary = [
             'totals' => [
-                'orders' => (int)$totalOrders,
+                'orders' => (int)$orders['total'],
                 'dispatches' => (int)$totalDispatches,
                 'parties' => (int)$totalParties,
                 'products' => (int)$totalProducts,
@@ -283,18 +243,30 @@ class DashboardService
                 'trips' => (int)$totalTrips
             ],
             'recent_activity' => [
-                'orders_last_7_days' => (int)$recentOrders,
+                'orders_last_7_days' => (int)$orders['recent'],
                 'dispatches_last_7_days' => (int)$recentDispatches
             ],
             'pending' => [
-                'orders' => (int)$pendingOrders
+                'orders' => (int)$orders['pending']
             ],
             'vehicle_tracking' => [
-                'total_vehicles' => (int)$totalVehicles,
-                'active_vehicles' => (int)$activeVehicles,
-                'total_trips' => (int)$totalTrips,
-                'today_trips' => (int)$todayTrips
+                'total_vehicles' => $totalVehicles,
+                'active_vehicles' => $activeVehicles,
+                'total_trips' => $totalTrips,
+                'today_trips' => $todayTrips
             ]
         ];
+        if ($includeWork && $scoped) {
+            $summary['work'] = [
+                'company_id' => $companyId,
+                'date' => $today,
+                'updated' => $now->format('d M Y · g:i A T'),
+                'orders_today' => (int)$orders['today'],
+                'dispatch' => (new OrderRepository())->dispatchPriorities($companyId, $today),
+                'invoice_review' => (new BusyDailyInvoiceRepository())->countAccountsReview($companyId),
+                'credit_approvals_all_companies' => (new CreditOverrideRequestRepository())->countOpenApprovals(),
+            ];
+        }
+        return $summary;
     }
 }

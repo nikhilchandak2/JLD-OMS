@@ -25,8 +25,17 @@ class CrmDealRepository
         if (!TableSchema::hasTable('crm_deals')) {
             return null;
         }
+        $ownerJoin = TableSchema::hasColumn('crm_deals', 'owner_user_id')
+            ? 'LEFT JOIN users u ON u.id = d.owner_user_id'
+            : (TableSchema::hasColumn('crm_deals', 'assigned_to')
+                ? 'LEFT JOIN users u ON u.id = d.assigned_to'
+                : 'LEFT JOIN users u ON 1=0');
         return $this->database->fetch(
-            "SELECT * FROM crm_deals WHERE id = ? AND " . $this->notDeletedPredicate(),
+            "SELECT d.*, p.name AS party_name, u.name AS owner_name
+             FROM crm_deals d
+             JOIN parties p ON p.id = d.party_id
+             {$ownerJoin}
+             WHERE d.id = ? AND " . $this->notDeletedPredicate('d'),
             [$id]
         );
     }

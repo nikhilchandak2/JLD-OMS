@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Payroll terms and rules</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm 16mm 14mm; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    color: #1b1730;
+    background: #fff;
+    font-family: "Segoe UI", Calibri, Arial, sans-serif;
+    font-size: 10.4pt;
+    line-height: 1.42;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  h1 { font-size: 20pt; color: #2b235e; margin: 0 0 6pt; line-height: 1.15; }
+  h2 {
+    font-size: 13pt;
+    color: #2b235e;
+    margin: 16pt 0 7pt;
+    padding-top: 3pt;
+    border-top: 1.4pt solid #2b235e;
+    page-break-after: avoid;
+  }
+  h3 { font-size: 11pt; color: #3d3478; margin: 11pt 0 4pt; page-break-after: avoid; }
+  p { margin: 0 0 7pt; }
+  ul, ol { margin: 0 0 8pt; padding-left: 16pt; }
+  li { margin: 0 0 3pt; }
+  .cover-rule { height: 4pt; background: #2b235e; margin: 0 0 10pt; }
+  .meta { color: #5b5678; font-size: 9.2pt; margin-bottom: 8pt; }
+  .banner {
+    background: #fff6d8;
+    border: 0.6pt solid #e0c56a;
+    color: #5a4708;
+    padding: 8pt 10pt;
+    margin: 0 0 12pt;
+    font-size: 9.3pt;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 4pt 0 10pt;
+    font-size: 9pt;
+    page-break-inside: avoid;
+  }
+  th, td {
+    border: 0.4pt solid #cfcadf;
+    padding: 4pt 6pt;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { background: #2b235e; color: #fff; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f7fc; }
+  .term { font-weight: 650; }
+  .note { color: #5b5678; font-size: 9pt; }
+  .keep { page-break-inside: avoid; }
+  .foot { margin-top: 14pt; color: #5b5678; font-size: 8.6pt; }
+</style>
+</head>
+<body>
+  <div class="cover-rule"></div>
+  <h1>Payroll terms and rules</h1>
+  <p class="meta">
+    JLD Minerals — Operations Management System<br>
+    Rajasthan payroll · Rules in force for December 2026 · Prepared 21 December 2026
+  </p>
+  <div class="banner">
+    Accounts feeds salary and monthly attendance. The system calculates every other amount on the payslip from those two feeds and the dated statutory rules. This note explains those calculated terms. It does not describe how to type salary or attendance.
+  </div>
+
+  <h2>1. How a payslip is built</h2>
+  <p>For each employee on a monthly run, the calculation follows this order:</p>
+  <ol>
+    <li>Take the salary structure in force on the last day of the month.</li>
+    <li>Reduce monthly earnings if the month has loss-of-pay days.</li>
+    <li>Add overtime pay from the overtime hours.</li>
+    <li>Work out Code wages. PF, ESI, gratuity, bonus and overtime all use this figure.</li>
+    <li>Apply PF, ESI, professional tax and Labour Welfare Fund.</li>
+    <li>Gross minus employee deductions is net pay.</li>
+    <li>Employer PF, employer ESI, gratuity provision and unpaid bonus are added for employer cost. They are not deducted from net pay.</li>
+  </ol>
+  <p>A locked run keeps the snapshot. Later changes to rates or salary do not rewrite a locked month.</p>
+
+  <h2>2. Establishment terms</h2>
+  <table>
+    <tr><th>Term</th><th>Meaning</th><th>Rule used by payroll</th></tr>
+    <tr>
+      <td class="term">Legal form</td>
+      <td>Proprietorship, partnership, or company.</td>
+      <td>Proprietors and partners are not employees. Coverage still follows headcount and registration.</td>
+    </tr>
+    <tr>
+      <td class="term">Establishment type</td>
+      <td>Commercial / office, factory, or mine.</td>
+      <td>This decides ESI, and whether PF and gratuity start from the type or from headcount.</td>
+    </tr>
+    <tr>
+      <td class="term">Covered employees</td>
+      <td>Active staff who are not excluded owners and who were in service during the month.</td>
+      <td>This headcount is used for PF, ESI and gratuity thresholds.</td>
+    </tr>
+    <tr>
+      <td class="term">PF registered</td>
+      <td>The establishment already contributes to EPF, or a PF code is saved.</td>
+      <td>Once covered, PF stays on. A factory or mine is treated as PF-covered.</td>
+    </tr>
+    <tr>
+      <td class="term">ESI registered</td>
+      <td>The establishment already has ESIC coverage, or an ESI code is saved.</td>
+      <td>A factory is treated as ESI-covered. A mine stays off ESI unless the office override is on.</td>
+    </tr>
+    <tr>
+      <td class="term">Mine office ESI override</td>
+      <td>A tick used only for mine office or headquarters staff who are under ESIC.</td>
+      <td>Leave it off for pit and mine workers.</td>
+    </tr>
+    <tr>
+      <td class="term">Gratuity covered</td>
+      <td>The Payment of Gratuity / Social Security Code applies to the establishment.</td>
+      <td>On at 10 or more covered employees, or for a factory or mine, or if the tick is already on.</td>
+    </tr>
+  </table>
+  <p>The three live companies already have a profile: Jaichand Lal Daga is a commercial proprietorship, JLD Minerals Private Limited is a factory company, and J L daga Mines &amp; Minerals is a mine partnership.</p>
+
+  <h2>3. People terms</h2>
+  <table>
+    <tr><th>Term</th><th>Meaning</th><th>Rule used by payroll</th></tr>
+    <tr>
+      <td class="term">Permanent</td>
+      <td>Regular employee.</td>
+      <td>Gratuity payout eligibility after 5 years. Monthly provision can still accrue before that.</td>
+    </tr>
+    <tr>
+      <td class="term">Fixed-term</td>
+      <td>Contract employee.</td>
+      <td>Gratuity payout eligibility after 1 year.</td>
+    </tr>
+    <tr>
+      <td class="term">Excluded owner</td>
+      <td>Proprietor or partner recorded on the company.</td>
+      <td>Left off the run, headcount, PF, ESI, gratuity and bonus.</td>
+    </tr>
+    <tr>
+      <td class="term">PF on actuals</td>
+      <td>The employee contributes on full Code wages above the PF ceiling.</td>
+      <td>Employee and employer PF use full Code wages. EPS, EDLI and admin stay capped at the ceiling.</td>
+    </tr>
+    <tr>
+      <td class="term">Person with disability</td>
+      <td>ESI wage ceiling is higher for this employee.</td>
+      <td>ESI ceiling ₹25,000 instead of ₹21,000.</td>
+    </tr>
+    <tr>
+      <td class="term">UAN / ESIC number</td>
+      <td>Government membership numbers stored on the employee.</td>
+      <td>A saved UAN can bring that person into PF. A saved ESIC number can bring that person into ESI.</td>
+    </tr>
+  </table>
+
+  <h2>4. Earnings terms</h2>
+  <table>
+    <tr><th>Term</th><th>Meaning</th><th>Rule used by payroll</th></tr>
+    <tr>
+      <td class="term">Basic</td>
+      <td>Monthly basic wage on the salary structure.</td>
+      <td>Part of Code wages. Reduced for loss-of-pay days.</td>
+    </tr>
+    <tr>
+      <td class="term">DA</td>
+      <td>Dearness allowance.</td>
+      <td>Part of Code wages. If the employee DA is blank, the establishment DA policy is used.</td>
+    </tr>
+    <tr>
+      <td class="term">HRA</td>
+      <td>House rent allowance.</td>
+      <td>Paid in gross. Left out of Code wages unless the 50% rule adds part of it back.</td>
+    </tr>
+    <tr>
+      <td class="term">Conveyance</td>
+      <td>Conveyance allowance.</td>
+      <td>Same treatment as HRA.</td>
+    </tr>
+    <tr>
+      <td class="term">Retaining allowance</td>
+      <td>Amount paid to retain the employee.</td>
+      <td>Part of Code wages, with Basic and DA.</td>
+    </tr>
+    <tr>
+      <td class="term">Other allowances</td>
+      <td>Any remaining monthly allowance.</td>
+      <td>Paid in gross. Left out of Code wages unless the 50% rule adds part of it back.</td>
+    </tr>
+    <tr>
+      <td class="term">Overtime pay</td>
+      <td>Amount for overtime hours.</td>
+      <td>Calculated. It is paid in gross. It is left out of Code wages unless the 50% rule adds part of it back.</td>
+    </tr>
+    <tr>
+      <td class="term">Bonus paid</td>
+      <td>Statutory bonus included in this month’s gross.</td>
+      <td>Zero when the establishment pays bonus annually. The accrual is still shown.</td>
+    </tr>
+    <tr>
+      <td class="term">Gross earnings</td>
+      <td>Total paid earnings for the month.</td>
+      <td>Basic + DA + HRA + conveyance + retaining allowance + other allowances + overtime pay + bonus paid.</td>
+    </tr>
+  </table>
+
+  <h3>DA policy</h3>
+  <p>If the salary structure leaves DA blank, one of these establishment policies is used:</p>
+  <ul>
+    <li><span class="term">Percent of basic</span> — DA = Basic × DA percent.</li>
+    <li><span class="term">Fixed monthly amount</span> — DA is the saved rupee amount.</li>
+    <li><span class="term">Rajasthan minimum-wage DA</span> — DA is the dated minimum-wage figure for the industry.</li>
+  </ul>
+  <p>A rupee DA typed on the employee overrides the establishment policy for that person only.</p>
+
+  <h3>Loss of pay</h3>
+  <p>Loss-of-pay days are calendar days minus days present. Paid days = calendar days − loss-of-pay days.</p>
+  <p>Basic, DA, HRA, conveyance, retaining allowance and other allowances are each multiplied by paid days ÷ calendar days. Overtime pay is calculated after that reduction, from the reduced Code wages.</p>
+  <p>December has 31 calendar days. An employee present on 28 days has 3 loss-of-pay days, so monthly earnings are paid at 28/31.</p>
+
+  <h3>Overtime</h3>
+  <p>Daily wage = Code wages before overtime ÷ 26. Hourly wage = daily wage ÷ 8. Overtime pay = hourly wage × 2 × overtime hours.</p>
+  <p>Factory and mine use the same 2× multiplier. The establishment type only changes the hours hint on the run.</p>
+
+  <h2>5. Code wages and the 50% rule</h2>
+  <p><span class="term">Code wages</span> are the wage figure used for PF, ESI, gratuity, bonus and overtime. They start as Basic + DA + retaining allowance, after any loss-of-pay reduction.</p>
+  <p>HRA, conveyance, other allowances, overtime pay and bonus paid are excluded at first. If those excluded amounts are more than 50% of total remuneration, the excess is added back into Code wages. The payslip reason log states the add-back amount.</p>
+  <div class="keep">
+    <p>Example with no add-back: Basic ₹18,000 + DA ₹1,800 = Code wages ₹19,800. HRA ₹2,000 stays outside Code wages because excluded pay is below half of total pay.</p>
+  </div>
+
+  <h2>6. Provident Fund</h2>
+  <p>PF applies when the establishment is PF-registered, has a PF code, the employee has a UAN, the establishment is a factory or mine, or covered headcount is 20 or more. A commercial establishment below 20, with none of those marks, has PF off.</p>
+  <table>
+    <tr><th>Item</th><th>From 17 September 2026</th><th>Until 16 September 2026</th></tr>
+    <tr><td>Wage ceiling</td><td>₹25,000</td><td>₹15,000</td></tr>
+    <tr><td>Employee</td><td>12% of Code wages, capped at the ceiling</td><td>Same rates, older ceiling</td></tr>
+    <tr><td>Employer</td><td>12% of the same PF wages</td><td>Same</td></tr>
+    <tr><td>EPS</td><td>8.33% of Code wages, always capped at the ceiling</td><td>Same</td></tr>
+    <tr><td>Employer EPF</td><td>Employer 12% minus EPS</td><td>Same</td></tr>
+    <tr><td>EDLI</td><td>0.5% of capped wages</td><td>Same</td></tr>
+    <tr><td>PF admin</td><td>0.5% of capped wages</td><td>Same</td></tr>
+  </table>
+  <p>Employee PF is deducted from net pay. Employer PF, EDLI and admin are employer cost. Historical months use the ceiling that was in force on the last day of that month. Non-coal mines use EPF.</p>
+  <p>If Code wages are ₹19,800, employee PF is 12% × ₹19,800 = ₹2,376. If Code wages are ₹26,400, employee PF is 12% × ₹25,000 = ₹3,000, unless PF on actuals is on.</p>
+
+  <h2>7. ESI</h2>
+  <p>ESI is 0.75% employee and 3.25% employer, charged on Code wages. It applies for that month only when all of these are true:</p>
+  <ul>
+    <li>The establishment is ESI-covered: registered, ESI code saved, employee ESIC number saved, factory type, or commercial headcount of 10 or more.</li>
+    <li>The establishment is not a mine, or the mine office ESI override is on.</li>
+    <li>Code wages are within the ceiling: ₹21,000, or ₹25,000 for a person with disability.</li>
+  </ul>
+  <p>If Code wages cross the ceiling in a month, ESI is off for that month. The payslip states the reason. Mine workers stay off ESI by default because mine employment is treated under employees’ compensation unless the office override is used.</p>
+  <p>Code wages ₹19,800: employee ESI ₹148.50 and employer ESI ₹643.50. Code wages ₹26,400: ESI ₹0.</p>
+
+  <h2>8. Gratuity</h2>
+  <p><span class="term">Gratuity accrual</span> is a monthly provision, not a deduction from net pay.</p>
+  <p>Monthly provision = (Code wages × 15 / 26) / 12.</p>
+  <p>Payout eligibility is separate from the monthly provision. A permanent employee becomes eligible after 5 years of service. A fixed-term employee becomes eligible after 1 year. Service is counted from the join date to the last day of the payroll month.</p>
+  <p>Code wages ₹19,800: monthly provision ₹951.92. The payslip can still say payout eligibility has not been reached.</p>
+
+  <h2>9. Statutory bonus</h2>
+  <p>Bonus is payable only when Code wages are ₹21,000 or less. The bonus percent is the establishment percent, kept between 8.33% and 20%. The amount is that percent of the lower of Code wages and the calculation ceiling of ₹7,000.</p>
+  <p><span class="term">Bonus annual only</span> means the amount is accrued on the payslip and left out of this month’s gross and net. If that tick is off, the bonus is paid in the month.</p>
+  <p>Code wages ₹19,800: eligibility fails, so bonus is ₹0. Code wages ₹13,909.68: bonus is 8.33% of ₹7,000 = ₹583.10. With annual-only on, that ₹583.10 is accrual only.</p>
+
+  <h2>10. Professional tax and Labour Welfare Fund</h2>
+  <p>Rajasthan professional tax is ₹0 because there is no live rate notification. Rajasthan Labour Welfare Fund is ₹0. The payslip prints both notes. Payroll does not apply another state’s slab.</p>
+
+  <h2>11. Minimum wage warning</h2>
+  <p>The dated Rajasthan schedule used as a warning floor for full-month Basic + DA is:</p>
+  <table>
+    <tr><th>Industry</th><th>Floor from 1 January 2026</th></tr>
+    <tr><td>Mining / quarrying</td><td>₹9,000</td></tr>
+    <tr><td>Factory</td><td>₹8,500</td></tr>
+    <tr><td>Commercial</td><td>₹8,000</td></tr>
+  </table>
+  <p>If Basic + DA is below the floor, the run still processes and the payslip shows a warning. The warning does not change net pay by itself.</p>
+
+  <h2>12. Net pay and employer cost</h2>
+  <table>
+    <tr><th>Term</th><th>Formula</th></tr>
+    <tr>
+      <td class="term">Employee deductions</td>
+      <td>PF employee + ESI employee + professional tax + LWF</td>
+    </tr>
+    <tr>
+      <td class="term">Net pay</td>
+      <td>Gross earnings − employee deductions</td>
+    </tr>
+    <tr>
+      <td class="term">Employer statutory cost</td>
+      <td>Employer PF + EDLI + PF admin + employer ESI</td>
+    </tr>
+    <tr>
+      <td class="term">Employer cost</td>
+      <td>Gross + employer statutory cost + gratuity accrual + bonus accrual when bonus is annual-only</td>
+    </tr>
+  </table>
+  <p>Employer cost is the books figure for the month. It is higher than net pay because it includes the company’s statutory share and provisions.</p>
+
+  <h2>13. Run and payslip terms</h2>
+  <table>
+    <tr><th>Term</th><th>Meaning</th></tr>
+    <tr><td class="term">Draft / Processed</td><td>The month can still be recalculated from the latest salary, attendance and rules.</td></tr>
+    <tr><td class="term">Locked</td><td>The month is frozen. Recalculation stops.</td></tr>
+    <tr><td class="term">Reason log</td><td>The notes at the bottom of the payslip. If PF, ESI or bonus is zero, the reason is written there.</td></tr>
+    <tr><td class="term">Statutory due date</td><td>PF and ESI challans are due by the 15th of the following month. The overview shows that date. Filing and payment stay on the EPFO and ESIC portals.</td></tr>
+    <tr><td class="term">Dated statutory rule</td><td>A rate or ceiling with an effective-from date. The run uses the row that covers the last day of the payroll month.</td></tr>
+  </table>
+
+  <h2>14. Worked December 2026 example</h2>
+  <p>Establishment: company, factory, Rajasthan, DA 10% of basic, PF and ESI registered, bonus 8.33% paid annually. Three covered employees. Calendar days: 31.</p>
+  <table>
+    <tr><th>Employee</th><th>What was fed</th><th>What the rules produced</th></tr>
+    <tr>
+      <td>Ramesh Meena</td>
+      <td>Basic ₹18,000, HRA ₹2,000, full month, 4 overtime hours</td>
+      <td>DA ₹1,800. Overtime ₹761.54. Code wages ₹19,800. PF ₹2,376. ESI ₹148.50. Gross ₹22,561.54. Net ₹20,037.04. Gratuity provision ₹951.92. Bonus ₹0 because Code wages exceed ₹21,000.</td>
+    </tr>
+    <tr>
+      <td>Sita Sharma</td>
+      <td>Basic ₹14,000, HRA ₹1,500, present 28 days</td>
+      <td>Paid at 28/31. DA ₹1,264.52. Code wages ₹13,909.68. PF ₹1,669.16. ESI ₹104.32. Gross ₹15,264.52. Net ₹13,491.04. Bonus accrual ₹583.10, not in net pay.</td>
+    </tr>
+    <tr>
+      <td>Mohan Das</td>
+      <td>Basic ₹24,000, HRA ₹3,000, full month</td>
+      <td>DA ₹2,400. Code wages ₹26,400. PF ₹3,000 on the ₹25,000 ceiling. ESI off. Bonus off. Gross ₹29,400. Net ₹26,400.</td>
+    </tr>
+  </table>
+  <p>Month totals for these three employees: gross ₹67,226.06, net pay ₹59,928.08, employer cost ₹80,009.96. Professional tax and LWF are ₹0 on every payslip.</p>
+
+  <h2>15. Amounts this payroll note does not cover</h2>
+  <ul>
+    <li>Salary income tax, TDS and Form 16.</li>
+    <li>PF ECR files, ESI returns, and challan payment.</li>
+    <li>Coal Mines Provident Fund.</li>
+    <li>Professional tax for states other than Rajasthan.</li>
+    <li>Bank payment files.</li>
+  </ul>
+  <p class="foot">Figures follow the statutory rows stored in OMS for December 2026. Admin can update a dated rule when the government notifies a change. A locked month keeps the amounts already calculated.</p>
+</body>
+</html>

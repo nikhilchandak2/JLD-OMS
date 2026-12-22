@@ -1,7 +1,8 @@
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header mb-3">
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-1">
-            <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+            <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
             <li class="breadcrumb-item active">Pipeline</li>
         </ol>
     </nav>
@@ -96,7 +97,8 @@ async function loadOwners(canFilter) {
     }
     try {
         const r = await apiCall('/api/crm/users/options');
-        const list = r.data || [];
+        const ownerRoles = ['admin', 'crm', 'sales', 'marketing', 'entry'];
+        const list = (r.data || []).filter(u => !u.role || ownerRoles.includes(u.role));
         document.getElementById('filterOwner').innerHTML = '<option value="">All owners</option>' +
             list.map(function (u) {
                 return '<option value="' + u.id + '">' + escapeHtml(u.name || 'User') + '</option>';

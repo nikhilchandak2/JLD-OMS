@@ -171,6 +171,71 @@ class CreditGateService
      *   incomplete_feed: bool
      * }
      */
+    /**
+     * One outstanding figure per party, using the same ledger-then-legacy rule as groupOutstanding().
+     *
+     * @return array<int,float> party_id => outstanding
+     */
+    public function outstandingByParty(): array
+    {
+        $this->feeds->ensureForAllCompanies();
+        $feeds = $this->feeds->listActiveByKey('ledger');
+        $contributing = [];
+
+        foreach ($feeds as $feed) {
+            $companyId = (int)$feed['company_id'];
+            $fresh = $this->freshness->asOf('ledger', $companyId);
+            if ($fresh['as_of'] === null || empty($fresh['business_date'])) {
+                continue;
+            }
+            $contributing[] = [$companyId, (string)$fresh['business_date']];
+        }
+
+        $totals = [];
+        if ($contributing === []) {
+            if (!\App\Support\TableSchema::hasTable('crm_receivable_entries')) {
+                return [];
+            }
+            $rows = (new \App\Core\Database())->fetchAll(
+                "SELECT party_id, entry_type, SUM(amount) AS total
+                 FROM crm_receivable_entries
+                 GROUP BY party_id, entry_type"
+            );
+            foreach ($rows as $row) {
+                $partyId = (int)$row['party_id'];
+                $amount = (float)$row['total'];
+                $totals[$partyId] = ($totals[$partyId] ?? 0.0) + match ((string)$row['entry_type']) {
+                    'payment' => -$amount,
+                    default => $amount,
+                };
+            }
+        } elseif (\App\Support\TableSchema::hasTable('ledger_outstanding')) {
+            $clauses = [];
+            $params = [];
+            foreach ($contributing as [$companyId, $businessDate]) {
+                $clauses[] = '(company_id = ? AND business_date = ?)';
+                $params[] = $companyId;
+                $params[] = $businessDate;
+            }
+            $rows = (new \App\Core\Database())->fetchAll(
+                'SELECT party_id, COALESCE(SUM(outstanding_amount), 0) AS total
+                 FROM ledger_outstanding
+                 WHERE ' . implode(' OR ', $clauses) . '
+                 GROUP BY party_id',
+                $params
+            );
+            foreach ($rows as $row) {
+                $totals[(int)$row['party_id']] = round((float)$row['total'], 2);
+            }
+        }
+
+        foreach ($totals as $partyId => $amount) {
+            $totals[$partyId] = round((float)$amount, 2);
+        }
+
+        return $totals;
+    }
+
     public function groupOutstanding(int $partyId): array
     {
         $this->feeds->ensureForAllCompanies();
@@ -220,7 +285,7 @@ class CreditGateService
                 'outstanding' => $legacy,
                 'breakdown' => [[
                     'company_id' => null,
-                    'company_name' => 'Legacy receivables',
+                    'company_name' => 'Older receivable entries',
                     'outstanding' => $legacy,
                     'as_of' => null,
                     'business_date' => null,

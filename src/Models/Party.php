@@ -183,23 +183,12 @@ class Party
             $errors[] = 'Party name is required';
         }
 
-        if (empty($this->contactPerson)) {
-            $errors[] = 'Contact person is required';
-        }
-
-        if (empty($this->gstNumber)) {
-            $errors[] = 'GST number is required';
-        } elseif (!self::isValidGstFormat($this->gstNumber)) {
+        // Existing parties may not have GST, phone, or email yet. Check format only when a value is present.
+        if ($this->gstNumber !== '' && !self::isValidGstFormat($this->gstNumber)) {
             $errors[] = 'Invalid GST number format';
         }
 
-        if (empty($this->phone)) {
-            $errors[] = 'Phone is required';
-        }
-
-        if (empty($this->email)) {
-            $errors[] = 'Email is required';
-        } elseif (!filter_var($this->email, FILTER_VALIDATE_EMAIL)) {
+        if ($this->email !== '' && !filter_var($this->email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'Invalid email format';
         }
 

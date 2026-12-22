@@ -85,21 +85,24 @@ class DataFeedRepository
         $this->database->execute("UPDATE data_feeds SET " . implode(', ', $sets) . " WHERE id = ?", $params);
     }
 
-    /**
-     * Ensure both feed keys exist for every company. Safe to call on every dashboard load.
-     */
+    /** Check the whole group once. Existing feeds, including disabled ones, stay untouched. */
     public function ensureForAllCompanies(): void
     {
         if (!\App\Support\TableSchema::hasTable('data_feeds')) {
             return;
         }
-        $sql = "SELECT id, name FROM companies";
-        if (\App\Support\TableSchema::hasColumn('companies', 'status')) {
-            $sql .= " WHERE status = 'active'";
-        }
-        $companies = $this->database->fetchAll($sql);
-        foreach ($companies as $company) {
-            $this->ensureForCompany((int)$company['id'], (string)$company['name']);
+        $keys = array_keys($this->config['feeds']);
+        $placeholders = implode(',', array_fill(0, count($keys), '?'));
+        $active = \App\Support\TableSchema::hasColumn('companies', 'status') ? "WHERE c.status = 'active'" : '';
+        $missing = $this->database->fetchAll(
+            "SELECT c.id, c.name FROM companies c
+             LEFT JOIN data_feeds f ON f.company_id = c.id AND f.feed_key IN ({$placeholders})
+             {$active}
+             GROUP BY c.id, c.name HAVING COUNT(DISTINCT f.feed_key) < ?",
+            [...$keys, count($keys)]
+        );
+        foreach ($missing as $company) {
+            $this->ensureForCompany((int)$company['id'], $company['name']);
         }
     }
 
@@ -120,7 +123,7 @@ class DataFeedRepository
             }
             $this->database->execute(
                 "INSERT INTO data_feeds (feed_key, display_name, owner_user_id, deadline_local_time, company_id, is_active)
-                 VALUES (?, ?, NULL, ?, ?, 1)",
+                 VALUES (?, ?, NULL, ?, ?, 1) ON DUPLICATE KEY UPDATE id = id",
                 [
                     $feedKey,
                     $companyName . ' — ' . $meta['display_name'],

@@ -34,6 +34,16 @@
 .order-info-item .value {
     font-weight: 600;
     color: var(--jld-primary);
+    overflow-wrap: anywhere;
+}
+#orderNextStep { border-left: .25rem solid var(--jld-primary); }
+#orderNextStep[data-state="hold"] { border-color: #ab5a03; background: #fff9ee; }
+#orderNextStep[data-state="complete"] { border-color: #198754; }
+#orderNextStep .btn { flex-shrink: 0; }
+#kpiPending { color: #865000; }
+@media (max-width: 575.98px) {
+    #orderNextStep .btn { width: 100%; }
+    #infoCompanyBadge { white-space: normal; text-align: left; }
 }
 .order-progress-wrap {
     background: #eef0f6;
@@ -123,11 +133,6 @@
             </div>
         </div>
         <div class="d-flex flex-wrap gap-2 align-items-center">
-            <?php if (in_array($user['role'], ['entry', 'order_processing', 'admin', 'dispatch'])): ?>
-            <button type="button" class="btn btn-success" id="openDispatchModalBtn" style="display: none;" onclick="openManualDispatchModal()">
-                <i class="bi bi-truck me-1"></i> Dispatch
-            </button>
-            <?php endif; ?>
             <?php if (!empty($can_edit_orders)): ?>
             <button type="button" class="btn btn-outline-primary" id="editOrderBtn" style="display: none;" onclick="openEditOrderModal()">
                 <i class="bi bi-pencil me-1"></i> Edit
@@ -161,6 +166,9 @@
         <h5 class="mt-3 mb-2">Could not load this order</h5>
         <p class="text-muted mb-4" id="loadErrorMessage">Something went wrong.</p>
         <div class="d-flex justify-content-center gap-2">
+            <button type="button" class="btn btn-outline-primary" id="switchCompanyAndOpen" style="display:none" onclick="switchCompanyAndOpenOrder()">
+                Switch company and open
+            </button>
             <button type="button" class="btn btn-primary" onclick="loadOrderDetails()">
                 <i class="bi bi-arrow-clockwise me-1"></i> Try Again
             </button>
@@ -172,6 +180,22 @@
 </div>
 
 <div id="orderContent" style="display: none;">
+    <section class="card mb-3" id="orderNextStep">
+        <div class="card-body d-flex align-items-center justify-content-between gap-3 flex-wrap py-3">
+            <div role="status">
+                <h2 class="h6 text-primary fw-semibold mb-1" id="nextStepTitle"></h2>
+                <div class="small" id="nextStepNote"></div>
+            </div>
+            <?php if (in_array($user['role'], ['entry', 'order_processing', 'admin', 'dispatch'], true)): ?>
+            <a class="btn btn-primary" id="openDispatchModalBtn" href="/dispatch/daily" style="display: none;">
+                <i class="bi bi-upload me-1"></i> Upload Busy invoice
+            </a>
+            <?php endif; ?>
+            <?php if ($user['role'] === 'admin'): ?>
+            <a class="btn btn-primary" id="reviewOverride" hidden>Review credit request</a>
+            <?php endif; ?>
+        </div>
+    </section>
     <div class="alert alert-warning d-none mb-4" id="creditNotePendingBanner" role="alert">
         <i class="bi bi-receipt-cutoff me-2"></i>
         <span id="creditNotePendingText"></span>
@@ -199,7 +223,7 @@
         <div class="col-6 col-md-3">
             <div class="card order-detail-kpi text-center">
                 <div class="card-body py-3">
-                    <div class="kpi-value text-warning" id="kpiPending">—</div>
+                    <div class="kpi-value" id="kpiPending">—</div>
                     <div class="kpi-label">Pending</div>
                     <div class="small text-muted mt-1" id="kpiPendingWeight"></div>
                 </div>
@@ -222,7 +246,7 @@
         <div class="col-12">
             <!-- Order Information -->
             <div class="card mb-4">
-                <div class="card-header d-flex justify-content-between align-items-center">
+                <div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
                     <h5 class="mb-0"><i class="bi bi-info-circle me-2"></i>Order Information</h5>
                     <span class="badge bg-primary" id="infoCompanyBadge">—</span>
                 </div>
@@ -237,7 +261,7 @@
                             <div class="value text-primary fw-semibold" id="scheduledDispatchDate">—</div>
                         </div>
                         <div class="order-info-item">
-                            <label>Party</label>
+                            <label>Delivery party</label>
                             <div class="value" id="partyName">—</div>
                         </div>
                         <div class="order-info-item" id="billingPartyItem" style="display: none;">
@@ -251,6 +275,14 @@
                         <div class="order-info-item">
                             <label>Order No.</label>
                             <div class="value" id="orderNo">—</div>
+                        </div>
+                        <div class="order-info-item" id="linkedDealItem" style="display: none;">
+                            <label>Linked deal</label>
+                            <div class="value" id="linkedDeal">—</div>
+                        </div>
+                        <div class="order-info-item">
+                            <label>Created by</label>
+                            <div class="value" id="createdByName">—</div>
                         </div>
                     </div>
                 </div>
@@ -269,7 +301,7 @@
             <!-- Dispatch / invoice summary -->
             <div class="card mb-4" id="dispatchSummaryCard" style="display: none;">
                 <div class="card-header">
-                    <h5 class="mb-0"><i class="bi bi-receipt me-2"></i>Dispatch &amp; Invoice Details</h5>
+                    <h5 class="mb-0"><i class="bi bi-receipt me-2"></i>Busy invoices · Active dispatches</h5>
                 </div>
                 <div class="card-body" id="dispatchSummaryBody"></div>
             </div>
@@ -299,22 +331,12 @@
                 </div>
             </div>
 
-            <!-- Dispatch History -->
-            <div class="card mb-4" id="orderHandoffCard">
-                <div class="card-header">
-                    <h5 class="mb-0"><i class="bi bi-arrow-left-right me-2"></i>Dispatch → Accounts packet</h5>
-                </div>
-                <div class="card-body">
-                    <p class="small text-muted">Captured in-system even though the invoice is raised in Busy. Receiving teams do not re-type these fields.</p>
-                    <div id="orderHandoffRoot" data-order-id="<?= (int)$order_id ?>"></div>
-                    <div id="handoffError" class="alert alert-danger d-none mt-2" role="alert"></div>
-                </div>
-            </div>
-
-            <div class="card">
+            <div class="card" id="orderHistory">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h5 class="mb-0"><i class="bi bi-clock-history me-2"></i>Dispatch History</h5>
+                    <?php if (in_array($user['role'], ['admin', 'dispatch', 'order_processing', 'entry'], true)): ?>
                     <a href="/dispatch/history?order_id=<?= (int)$order_id ?>" class="btn btn-sm btn-outline-primary">Full history</a>
+                    <?php endif; ?>
                 </div>
                 <div class="card-body p-0">
                     <div class="table-responsive">
@@ -344,64 +366,6 @@
     </div>
 </div>
 
-<?php if (in_array($user['role'], ['entry', 'order_processing', 'admin', 'dispatch'])): ?>
-<!-- Manual dispatch modal -->
-<div class="modal fade" id="dispatchModal" tabindex="-1">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title"><i class="bi bi-truck me-2"></i>Record Dispatch</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <form id="dispatchForm" enctype="multipart/form-data">
-                <div class="modal-body">
-                    <div class="alert alert-info py-2 small" id="dispatchModalInfo"></div>
-                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
-
-                    <div class="row g-3">
-                        <div class="col-md-4">
-                            <label for="dispatchDate" class="form-label">Dispatch Date</label>
-                            <input type="date" class="form-control" id="dispatchDate" name="dispatch_date" required value="<?= date('Y-m-d') ?>">
-                        </div>
-                        <div class="col-md-4">
-                            <label for="dispatchQty" class="form-label">Trucks</label>
-                            <input type="number" class="form-control" id="dispatchQty" name="dispatch_qty_trucks" required min="1">
-                            <div class="form-text">Available: <strong id="availableQty">—</strong></div>
-                        </div>
-                        <div class="col-md-4">
-                            <label for="productRate" class="form-label">Rate (₹/MT) <span class="text-danger">*</span></label>
-                            <input type="number" class="form-control" id="productRate" name="product_rate" step="0.01" min="0.01" required>
-                        </div>
-                    </div>
-
-                    <div class="mb-3 mt-3" id="rawanaGroup" style="display:none;">
-                        <label for="rawanaNo" class="form-label">Rawana No.</label>
-                        <input type="text" class="form-control" id="rawanaNo" name="rawana_no" placeholder="From invoice (optional)">
-                    </div>
-
-                    <div id="truckEwaySection" style="display:none;" class="mt-3">
-                        <label class="form-label fw-semibold">E-way bill per truck <span class="text-danger">*</span></label>
-                        <p class="small text-muted mb-2">Each truck needs its own E-way bill number. You can upload the PDF or image for each.</p>
-                        <div id="truckEwayRows" class="d-flex flex-column gap-3"></div>
-                    </div>
-
-                    <div class="mb-0 mt-3">
-                        <label for="remarks" class="form-label">Remarks</label>
-                        <textarea class="form-control" id="remarks" name="remarks" rows="2" placeholder="Optional notes"></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-success" id="dispatchBtn">
-                        <span class="spinner-border spinner-border-sm d-none" id="dispatchSpinner"></span>
-                        <i class="bi bi-truck me-1"></i> Create Dispatch
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-<?php endif; ?>
 
 <?php if (!empty($can_edit_orders)): ?>
 <!-- Edit order modal -->
@@ -614,6 +578,7 @@
 let currentOrder = null;
 const orderId = <?= (int)$order_id ?>;
 const canEditDispatch = <?= in_array($user['role'], ['entry', 'order_processing', 'admin', 'dispatch']) ? 'true' : 'false' ?>;
+const canDownloadEway = <?= !empty($can_download_eway) ? 'true' : 'false' ?>;
 const canDeleteDispatches = <?= !empty($can_delete_dispatches) ? 'true' : 'false' ?>;
 const canEditOrders = <?= !empty($can_edit_orders) ? 'true' : 'false' ?>;
 const canDeleteOrders = <?= !empty($can_delete_orders) ? 'true' : 'false' ?>;
@@ -621,6 +586,21 @@ const canForceDeleteOrders = <?= !empty($can_force_delete_orders) ? 'true' : 'fa
 let editFormParties = [];
 let editFormProducts = [];
 let editFormCompanies = [];
+
+async function switchCompanyAndOpenOrder() {
+    const switchBtn = document.getElementById('switchCompanyAndOpen');
+    const companyId = switchBtn && switchBtn.dataset.companyId;
+    if (!companyId) return;
+    try {
+        await apiCall('/api/companies/active', {
+            method: 'POST',
+            body: JSON.stringify({ company_id: Number(companyId) })
+        });
+        window.location.reload();
+    } catch (error) {
+        showError(error.message || 'Could not switch company.');
+    }
+}
 
 async function loadOrderDetails() {
     const loading = document.getElementById('loading');
@@ -630,6 +610,19 @@ async function loadOrderDetails() {
     loading.style.display = 'block';
     content.style.display = 'none';
     errorState.style.display = 'none';
+    currentOrder = null;
+    const switchBtn = document.getElementById('switchCompanyAndOpen');
+    if (switchBtn) {
+        switchBtn.style.display = 'none';
+        switchBtn.dataset.companyId = '';
+    }
+    for (const id of ['editOrderBtn', 'deleteOrderBtn']) {
+        const button = document.getElementById(id);
+        if (button) button.style.display = 'none';
+    }
+    for (const id of ['headerStatus', 'headerPriority', 'headerCreditBadge']) {
+        document.getElementById(id).textContent = '';
+    }
     
     try {
         const response = await apiCall(`/api/orders/${orderId}`);
@@ -645,10 +638,34 @@ async function loadOrderDetails() {
     } catch (error) {
         document.getElementById('headerSubtitle').textContent = 'Order could not be loaded';
         document.getElementById('loadErrorMessage').textContent = error.message || 'Something went wrong.';
+        const companyId = error.payload && error.payload.order_company_id;
+        if (switchBtn && companyId) {
+            switchBtn.style.display = '';
+            switchBtn.dataset.companyId = String(companyId);
+        }
         errorState.style.display = 'block';
     } finally {
         loading.style.display = 'none';
     }
+}
+
+function orderNextStep(order, canDispatch) {
+    const pending = Number(order.pending_trucks);
+    const dispatched = Number(order.total_dispatched) || 0;
+    const ordered = Number(order.order_qty_trucks) || 0;
+    const dispatchNote = dispatched === 0
+        ? 'Not dispatched yet.'
+        : `${dispatched} of ${ordered} trucks dispatched.`;
+    const held = order.credit_gate_status === 'blocked' || order.credit_gate_status === 'pending_director';
+    if (order.status === 'completed' || pending <= 0) {
+        return { state: 'complete', title: 'Dispatch complete', note: dispatchNote + ' Review invoice references and dispatch history below.' };
+    }
+    if (held) {
+        return { state: 'hold', title: 'Waiting for Director approval', note: dispatchNote + ' Dispatch cannot start until the Director clears this order.' };
+    }
+    const due = order.scheduled_dispatch_date ? ` Scheduled for ${formatDate(order.scheduled_dispatch_date)}.` : '';
+    const note = dispatchNote + ' ' + (canDispatch ? 'Upload the Busy invoice to record the trucks.' : 'Dispatch records after the Busy invoice is uploaded.');
+    return { state: 'open', title: `${pending} truck${pending === 1 ? '' : 's'} remaining`, note: note + due };
 }
 
 function updateOrderDisplay(order) {
@@ -675,6 +692,17 @@ function updateOrderDisplay(order) {
         schedVal.textContent = '—';
     }
     document.getElementById('partyName').textContent = order.party_name;
+    const linkedDealItem = document.getElementById('linkedDealItem');
+    const linkedDeal = document.getElementById('linkedDeal');
+    if (linkedDealItem && linkedDeal) {
+        if (order.deal_id) {
+            linkedDealItem.style.display = '';
+            linkedDeal.innerHTML = '<a href="/crm/deals/' + Number(order.deal_id) + '">Deal #' + Number(order.deal_id) + '</a>';
+        } else {
+            linkedDealItem.style.display = 'none';
+            linkedDeal.textContent = '—';
+        }
+    }
     const billingItem = document.getElementById('billingPartyItem');
     if (order.bill_to_other_party && order.billing_party_name) {
         billingItem.style.display = '';
@@ -684,15 +712,9 @@ function updateOrderDisplay(order) {
         document.getElementById('billingPartyName').textContent = '—';
     }
     document.getElementById('productName').textContent = order.product_name;
+    document.getElementById('createdByName').textContent = order.created_by_name || '—';
     document.getElementById('infoCompanyBadge').textContent = order.company_name || '—';
     toggleTransportDocFields(order.transport_doc_type || 'rawana');
-
-    const openDispatchModalBtn = document.getElementById('openDispatchModalBtn');
-    if (openDispatchModalBtn) {
-        const pending = Number(order.pending_trucks) || 0;
-        const canDispatch = pending > 0 && !['completed'].includes(order.status);
-        openDispatchModalBtn.style.display = canDispatch ? '' : 'none';
-    }
 
     const ordered = Number(order.order_qty_trucks) || 0;
     const dispatched = Number(order.total_dispatched) || 0;
@@ -724,20 +746,13 @@ function updateOrderDisplay(order) {
         ? `${pendWt.toLocaleString('en-IN', { minimumFractionDigits: 3 })} MT pending`
         : '';
 
-    const creditApproval = order.credit_approval || null;
     const creditEl = document.getElementById('headerCreditBadge');
     if (creditEl) {
         const gate = order.credit_gate_status || 'cleared';
         if (gate === 'pending_director') {
-            creditEl.innerHTML = '<span class="badge bg-warning text-dark">Pending Director confirmation</span>';
+            creditEl.innerHTML = '<span class="badge bg-warning text-dark">Waiting for Director · Dispatch on hold</span>';
         } else if (gate === 'blocked') {
-            creditEl.innerHTML = '<span class="badge bg-danger">Credit blocked</span>';
-        } else if (creditApproval) {
-            creditEl.innerHTML = creditApproval.status === 'pending'
-                ? '<span class="badge bg-warning text-dark">Credit Pending</span>'
-                : creditApproval.status === 'approved'
-                    ? '<span class="badge bg-success">Credit Approved</span>'
-                    : '<span class="badge bg-danger">Credit Rejected</span>';
+            creditEl.innerHTML = '<span class="badge bg-danger">Dispatch on hold · Director credit approval required</span>';
         } else {
             creditEl.innerHTML = '';
         }
@@ -767,19 +782,22 @@ function updateOrderDisplay(order) {
         dispatchQtyInput.placeholder = `Max: ${order.pending_trucks}`;
     }
 
-    // If credit approval is not approved yet, block dispatch UI (backend also enforces)
-    const dispatchBtn = document.getElementById('dispatchBtn');
-    if (dispatchBtn && order.credit_gate_status === 'blocked') {
-        dispatchBtn.disabled = true;
-        dispatchBtn.title = 'Director credit decision required before dispatch';
-    } else if (dispatchBtn && creditApproval && creditApproval.status !== 'approved') {
-        dispatchBtn.disabled = true;
-        dispatchBtn.title = 'Admin credit approval required before dispatch';
+    const step = orderNextStep(order, canEditDispatch);
+    document.getElementById('orderNextStep').dataset.state = step.state;
+    document.getElementById('nextStepTitle').textContent = step.title;
+    document.getElementById('nextStepNote').textContent = step.note;
+    const review = document.getElementById('reviewOverride');
+    if (review) {
+        const id = Number(order.credit_override_request_id);
+        review.hidden = !(step.state === 'hold' && Number.isSafeInteger(id) && id > 0);
+        if (!review.hidden) review.href = `/admin/credit-approvals/${id}`;
+    }
+    const launch = document.getElementById('openDispatchModalBtn');
+    if (launch) {
+        const allowed = canEditDispatch && pending > 0 && step.state === 'open';
+        launch.style.display = allowed ? '' : 'none';
     }
 
-    // Default bill reference to order number
-    // bill generation removed; bills come from Busy import
-    
     // Load delivery schedule if this is a recurring order
     if (order.is_recurring) {
         loadDeliverySchedule(order.id);
@@ -930,25 +948,23 @@ function updateCreditNotes(creditNotes) {
 function updateDispatchSummary(dispatches) {
     const card = document.getElementById('dispatchSummaryCard');
     const body = document.getElementById('dispatchSummaryBody');
-    if (!dispatches.length) {
-        card.style.display = 'none';
+    const active = dispatches.filter(d => (d.status || 'active') === 'active');
+    if (!active.length) {
+        card.style.display = 'block';
+        body.innerHTML = '<div class="text-muted">No loads recorded yet.</div>';
         return;
     }
 
     card.style.display = 'block';
-    body.innerHTML = dispatches.map(d => `
-        <div class="border rounded-3 p-3 mb-2 bg-light">
-            <div class="row g-2 small">
-                <div class="col-md-3"><span class="text-muted">Date</span><br><strong>${formatDate(d.dispatch_date)}</strong></div>
-                <div class="col-md-2"><span class="text-muted">Trucks</span><br><strong>${d.dispatch_qty_trucks}</strong></div>
-                <div class="col-md-2"><span class="text-muted">Rate</span><br><strong>${d.product_rate != null ? '₹' + Number(d.product_rate).toLocaleString('en-IN', { minimumFractionDigits: 2 }) + '/MT' : '—'}</strong></div>
-                <div class="col-md-2"><span class="text-muted">Weight</span><br><strong>${d.loading_weight_tons != null ? Number(d.loading_weight_tons).toLocaleString('en-IN', { minimumFractionDigits: 3 }) + ' MT' : '<span class="text-warning">Awaiting kanta parchi</span>'}</strong></div>
-                <div class="col-md-2"><span class="text-muted">Transport</span><br><strong>${formatTransportDoc(d)}</strong></div>
-                <div class="col-md-2"><span class="text-muted">Invoice</span><br><strong>${d.busy_invoice_no ? escapeHtml(d.busy_invoice_no) : '—'}</strong></div>
-            </div>
-            ${d.remarks ? `<div class="small text-muted mt-2 pt-2 border-top">${escapeHtml(d.remarks)}</div>` : ''}
-        </div>
-    `).join('');
+    const references = active.map(d => String(d.busy_invoice_no || '').trim()).filter(Boolean);
+    const missing = active.length - references.length;
+    const unweighed = active.filter(d => d.loading_weight_tons == null).length;
+    const numbers = [...new Set(references)].map(escapeHtml).join(', ');
+    body.innerHTML = `<div class="text-break fw-semibold">${numbers || 'No invoice numbers linked yet'}</div>
+        <div class="small mt-1">${references.length} of ${active.length} dispatches linked to an invoice.
+        ${missing ? `${missing} without an invoice number.` : ''}
+        ${unweighed ? `Awaiting kanta parchi: ${unweighed}.` : ''}</div>
+        <a class="small" href="#orderHistory">See individual loads</a>`;
 }
 
 function formatWeightTons(value) {
@@ -975,7 +991,7 @@ function formatTransportDoc(dispatch) {
     } else {
         return '—';
     }
-    if (dispatch.has_eway_bill_file || dispatch.eway_bill_file_path) {
+    if (canDownloadEway && (dispatch.has_eway_bill_file || dispatch.eway_bill_file_path)) {
         html += ` <a href="/api/dispatches/${dispatch.id}/eway-bill-file" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-1 ms-1" title="View uploaded E-way bill"><i class="bi bi-file-earmark-pdf"></i></a>`;
     }
     return html;
@@ -1016,39 +1032,6 @@ function buildTruckEwayRows() {
         </div>
     `).join('');
 }
-
-function openManualDispatchModal() {
-    if (!currentOrder) return;
-    const pending = Number(currentOrder.pending_trucks) || 0;
-    document.getElementById('dispatchModalInfo').innerHTML =
-        `<strong>${escapeHtml(currentOrder.order_no)}</strong> — ${escapeHtml(currentOrder.party_name)} · ${escapeHtml(currentOrder.product_name)}<br>` +
-        `<small>${pending} truck(s) remaining</small>`;
-
-    const qtyInput = document.getElementById('dispatchQty');
-    qtyInput.max = pending;
-    qtyInput.value = Math.min(1, pending);
-    document.getElementById('availableQty').textContent = pending;
-
-    const dispatchDateInput = document.getElementById('dispatchDate');
-    if (currentOrder.scheduled_dispatch_date) {
-        dispatchDateInput.value = currentOrder.scheduled_dispatch_date;
-    } else {
-        dispatchDateInput.value = new Date().toISOString().split('T')[0];
-    }
-
-    document.getElementById('productRate').value = '';
-    document.getElementById('remarks').value = '';
-    document.getElementById('rawanaNo').value = '';
-    toggleTransportDocFields(currentOrder.transport_doc_type || 'rawana');
-
-    new bootstrap.Modal(document.getElementById('dispatchModal')).show();
-}
-
-document.getElementById('dispatchQty')?.addEventListener('input', function() {
-    if ((currentOrder?.transport_doc_type || '') === 'eway_bill') {
-        buildTruckEwayRows();
-    }
-});
 
 function updateDispatchHistory(dispatches) {
     const tbody = document.querySelector('#dispatchesTable tbody');
@@ -1133,8 +1116,9 @@ async function openRejectTransferModal(dispatchId) {
     document.getElementById('rejectReason').value = '';
     document.getElementById('issueCreditNote').checked = true;
     document.getElementById('creditNoteNo').value = '';
-    document.getElementById('creditNoteDate').value = new Date().toISOString().slice(0, 10);
-    document.getElementById('transferDate').value = new Date().toISOString().slice(0, 10);
+    const today = typeof omsToday === 'function' ? omsToday() : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    document.getElementById('creditNoteDate').value = today;
+    document.getElementById('transferDate').value = today;
     document.getElementById('newInvoiceNo').value = '';
     const invoiceFile = document.getElementById('transferInvoiceFile');
     if (invoiceFile) invoiceFile.value = '';
@@ -1198,68 +1182,6 @@ function openWeightModal(dispatchId) {
     new bootstrap.Modal(document.getElementById('weightModal')).show();
 }
 
-<?php if (in_array($user['role'], ['entry', 'order_processing', 'admin', 'dispatch'])): ?>
-document.getElementById('dispatchForm').addEventListener('submit', async function(e) {
-    e.preventDefault();
-    
-    const dispatchBtn = document.getElementById('dispatchBtn');
-    const dispatchSpinner = document.getElementById('dispatchSpinner');
-    const formData = new FormData(this);
-    
-    const qty = parseInt(formData.get('dispatch_qty_trucks'), 10);
-    if (qty > currentOrder.pending_trucks) {
-        showError(`Cannot dispatch ${qty} trucks. Only ${currentOrder.pending_trucks} trucks available.`);
-        return;
-    }
-
-    const isEway = (currentOrder?.transport_doc_type || '') === 'eway_bill';
-    if (isEway) {
-        const truckBills = [];
-        let missing = false;
-        document.querySelectorAll('.truck-eway-no').forEach((input, index) => {
-            const no = input.value.trim();
-            if (!no) {
-                missing = true;
-                return;
-            }
-            truckBills.push({ eway_bill_no: no });
-        });
-        if (missing || truckBills.length !== qty) {
-            showError(`Enter E-way bill number for each of ${qty} truck(s).`);
-            return;
-        }
-        formData.set('truck_eway_bills', JSON.stringify(truckBills));
-    }
-    
-    dispatchBtn.disabled = true;
-    dispatchSpinner.classList.remove('d-none');
-    
-    try {
-        const response = await fetch(`/api/orders/${orderId}/dispatches`, {
-            method: 'POST',
-            body: formData,
-            credentials: 'same-origin',
-            headers: {
-                'X-CSRF-Token': formData.get('csrf_token')
-            }
-        });
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.error || data.message || 'Dispatch failed');
-        }
-        
-        bootstrap.Modal.getInstance(document.getElementById('dispatchModal')).hide();
-        showSuccess(data.message || 'Dispatch created successfully!');
-        setTimeout(() => loadOrderDetails(), 600);
-        
-    } catch (error) {
-        showError(error.message);
-    } finally {
-        dispatchBtn.disabled = false;
-        dispatchSpinner.classList.add('d-none');
-    }
-});
-<?php endif; ?>
 
 <?php if (in_array($user['role'], ['entry', 'order_processing', 'admin', 'dispatch'])): ?>
 document.getElementById('weightForm').addEventListener('submit', async function(e) {
@@ -1362,7 +1284,7 @@ async function deleteCurrentOrder() {
     try {
         await apiCall(`/api/orders/${orderId}`, { method: 'DELETE' });
         showSuccess('Order deleted.');
-        setTimeout(() => { window.location.href = '/orders'; }, 800);
+        setTimeout(goBackToOrders, 800);
     } catch (error) {
         showError(error.message);
     }
@@ -1529,17 +1451,9 @@ document.getElementById('editOrderForm').addEventListener('submit', async functi
 
 // Handle back navigation with preserved state
 function goBackToOrders() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const returnUrl = urlParams.get('return');
-    
-    if (returnUrl) {
-        const decodedReturnUrl = decodeURIComponent(returnUrl);
-        if (decodedReturnUrl.startsWith('/orders')) {
-            window.location.href = decodedReturnUrl;
-            return;
-        }
-    }
-    window.location.href = '/orders';
+    // URLSearchParams already decoded the outer query. Keep the list's own escapes intact.
+    const target = new URLSearchParams(window.location.search).get('return') || '';
+    window.location.href = target === '/dashboard' || target.startsWith('/orders?') ? target : '/orders';
 }
 
 // Load order details on page load

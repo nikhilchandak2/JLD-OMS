@@ -4,10 +4,11 @@ $deal_id = (int)($deal_id ?? 0);
 ?>
 <!-- Tap count with party pre-selected: 6 (open → person → purpose mic → outcome mic → date → save). Target under 60s one-handed. -->
 <div class="visit-log-page">
+    <?php include __DIR__ . '/../partials/crm-nav.php'; ?>
     <div class="page-header mb-3">
         <nav aria-label="breadcrumb">
             <ol class="breadcrumb mb-1">
-                <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+                <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
                 <li class="breadcrumb-item active">Log visit</li>
             </ol>
         </nav>

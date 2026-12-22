@@ -1,52 +1,42 @@
 <?php $role = $user['role'] ?? ''; ?>
-<div class="page-header mb-4">
-    <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
+<style>
+.intake-page { max-width: 880px; }
+.intake-search-bar { position: relative; }
+.intake-search-bar i { position: absolute; left: 0.9rem; top: 50%; transform: translateY(-50%); color: var(--jld-gray); }
+.intake-search-bar input { padding-left: 2.4rem; }
+.intake-file-list { display: flex; flex-direction: column; gap: 0.5rem; }
+.intake-file { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.85rem 1rem; border: 1px solid var(--jld-border); border-radius: 0.75rem; background: #fff; text-decoration: none; color: inherit; }
+.intake-file:hover { border-color: var(--jld-primary); color: inherit; }
+.intake-file strong { display: block; }
+.intake-file small { color: var(--jld-gray); }
+#intakePartyResults .list-group-item { border-radius: 0.65rem; margin-bottom: 0.35rem; }
+</style>
+<div class="intake-page">
+    <?php include __DIR__ . '/../partials/crm-nav.php'; ?>
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
         <div>
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-1">
-                    <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+                    <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
                     <li class="breadcrumb-item active">Technical intake</li>
                 </ol>
             </nav>
-            <h1 class="page-title mb-1">Customer technical intake</h1>
-            <p class="page-subtitle mb-0">One workbook per customer site — the same format marketing and technical fill together.</p>
+            <h1 class="page-title mb-1">Technical intake</h1>
+            <p class="page-subtitle mb-0">One file per plant. Marketing fills the site and materials; technical fills the plant and lab.</p>
         </div>
     </div>
-</div>
 
-<div id="error-container" class="error-message mb-3"></div>
-<div id="intakeNotice" class="alert alert-success d-none" role="alert"></div>
+    <div id="error-container" class="error-message mb-3"></div>
 
-<div class="card mb-3">
-    <div class="card-body">
-        <label class="form-label" for="intakePartySearch">Open or start a workbook</label>
-        <input type="search" class="form-control" id="intakePartySearch" placeholder="Search a customer…" autocomplete="off">
-        <div class="list-group mt-2" id="intakePartyResults"></div>
-        <p class="form-text mb-0">Pick a company to open its site workbook. Add another plant from inside the workbook.</p>
+    <div class="intake-search-bar mb-3">
+        <i class="bi bi-search"></i>
+        <input type="search" class="form-control" id="intakePartySearch" placeholder="Search a customer to open or start a plant file…" autocomplete="off">
     </div>
-</div>
+    <div class="list-group mb-3" id="intakePartyResults"></div>
 
-<div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <span>Site workbooks</span>
-        <input type="search" class="form-control form-control-sm" id="intakeListFilter" placeholder="Filter by company or site" style="max-width: 260px;">
-    </div>
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-            <thead>
-                <tr>
-                    <th>Company</th>
-                    <th>Site</th>
-                    <th>Filled</th>
-                    <th>Open actions</th>
-                    <th>Updated</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody id="intakeListBody">
-                <tr><td colspan="6" class="text-muted">Loading…</td></tr>
-            </tbody>
-        </table>
+    <h2 class="h6 mb-2 text-muted">Open plant files</h2>
+    <div id="intakeListBody" class="intake-file-list">
+        <div class="text-muted">Loading…</div>
     </div>
 </div>
 

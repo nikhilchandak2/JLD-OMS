@@ -1,7 +1,6 @@
 /**
  * Shared DataAsOfBanner. Mount on every screen that shows ledger- or dispatch-derived figures.
- * Amber = past deadline (late). Red = more than one business day old, or a missing entity.
- * Figures are never live — the copy always says so.
+ * Keep the batch timestamp visible, with the full caveat available on demand.
  */
 (function () {
     const TONE_CLASS = {
@@ -10,21 +9,32 @@
         stale: 'data-as-of-banner--stale'
     };
 
-    function render(el, payload) {
-        if (!el || !payload) return;
-        const tone = payload.tone || 'stale';
-        el.className = 'data-as-of-banner ' + (TONE_CLASS[tone] || TONE_CLASS.stale);
-        el.setAttribute('data-state', payload.state || '');
-        el.setAttribute('role', 'status');
-        const icon = tone === 'fresh' ? 'bi-check-circle' : (tone === 'late' ? 'bi-exclamation-triangle' : 'bi-exclamation-octagon');
-        el.innerHTML = '<i class="bi ' + icon + ' me-2"></i><span>' + escape(payload.message || '') + '</span>';
-        el.style.display = 'block';
-    }
+    const states = {
+        fresh: 'As of', late: 'Late', stale: 'Outdated',
+        missing: 'No upload', missing_entity: 'Incomplete', unavailable: 'Update time unavailable'
+    };
+    const unavailable = {
+        state: 'unavailable', tone: 'stale',
+        message: 'Could not verify the last upload. Confirm the figures with Accounts or Dispatch before using them.'
+    };
 
-    function escape(value) {
-        const div = document.createElement('div');
-        div.textContent = String(value == null ? '' : value);
-        return div.innerHTML;
+    function render(el, payload) {
+        if (!el) return;
+        if (!payload || !Object.hasOwn(states, payload.state)) payload = unavailable;
+        const tone = payload.tone || 'stale';
+        const critical = /^\/(?:admin\/credit-approvals|admin\/outstanding|admin\/parties|orders\/new)(?:\/|$)/.test(window.location.pathname);
+        el.className = 'data-as-of-banner ' + (TONE_CLASS[tone] || TONE_CLASS.stale) + (critical ? ' feed-critical' : '');
+        el.setAttribute('data-state', payload.state);
+        const label = payload.label || (el.dataset.feedKey === 'ledger' ? 'Ledger' : 'Dispatch');
+        const stamp = payload.as_of && payload.stamp ? ` ${payload.stamp} IST` : '';
+        const status = el.querySelector('summary span');
+        if (!status) {
+            el.textContent = payload.message;
+            return;
+        }
+        status.textContent = `${label}: ${states[payload.state]}${stamp} · Not live`;
+        el.querySelector('.feed-message').textContent = payload.message;
+        if (critical && tone !== 'fresh') el.open = true;
     }
 
     async function load(el, options) {
@@ -36,24 +46,41 @@
         const params = new URLSearchParams({ feed_key: feedKey, group: group ? '1' : '0' });
         if (companyId) params.set('company_id', companyId);
 
-        if (typeof apiCall !== 'function') return;
         try {
             const response = await apiCall('/api/data-feeds/as-of?' + params.toString());
             render(el, response.data);
         } catch (e) {
-            render(el, {
-                tone: 'stale',
-                state: 'missing',
-                message: 'Data freshness could not be loaded. Treat any outstanding or dispatch figure as unverified — not live.'
-            });
+            render(el, unavailable);
         }
     }
 
-    function hydrateAll(root) {
+    async function hydrateAll(root) {
         const scope = root || document;
-        scope.querySelectorAll('.data-as-of-banner[data-feed-key]').forEach(function (el) {
-            load(el);
-        });
+        const groups = new Map();
+        const pending = [];
+        for (const el of scope.querySelectorAll('.data-as-of-banner[data-feed-key]')) {
+            if (el.dataset.mode === 'company') {
+                pending.push(load(el));
+                continue;
+            }
+            const key = el.dataset.feedKey;
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(el);
+        }
+        if (groups.size) {
+            const both = groups.size > 1;
+            const query = both ? 'both=1' : 'feed_key=' + encodeURIComponent(groups.keys().next().value);
+            let data;
+            try {
+                data = (await apiCall('/api/data-feeds/as-of?group=1&' + query)).data;
+            } catch {
+                // Explicitly distinguish a failed request from a confirmed missing upload.
+            }
+            for (const [key, elements] of groups) {
+                for (const el of elements) render(el, both ? data?.[key] : data);
+            }
+        }
+        await Promise.all(pending);
     }
 
     window.DataAsOfBanner = { render: render, load: load, hydrateAll: hydrateAll };

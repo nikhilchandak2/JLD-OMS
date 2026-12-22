@@ -50,6 +50,7 @@ class Database
             ];
             
             self::$connections[$this->key] = new PDO($dsn, $this->config['user'], $this->config['pass'], $options);
+            self::$connections[$this->key]->exec("SET time_zone = '+05:30'");
             self::$transactionDepth[$this->key] = 0;
             self::$transactionAborted[$this->key] = false;
         } catch (PDOException $e) {

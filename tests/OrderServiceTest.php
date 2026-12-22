@@ -120,6 +120,7 @@ class OrderServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-02',
             'dispatch_qty_trucks' => 30,
             'product_rate' => 1200,
+            'busy_invoice_no' => 'INV-' . $this->uniqueSuffix(),
             'dispatched_by' => $this->userId,
         ]);
 
@@ -139,6 +140,7 @@ class OrderServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-02',
             'dispatch_qty_trucks' => 30,
             'product_rate' => 1200,
+            'busy_invoice_no' => 'INV-' . $this->uniqueSuffix(),
             'dispatched_by' => $this->userId,
         ]);
 
@@ -149,6 +151,7 @@ class OrderServiceTest extends DatabaseTestCase
             'dispatch_date' => '2024-10-03',
             'dispatch_qty_trucks' => 20,
             'product_rate' => 1200,
+            'busy_invoice_no' => 'INV-' . $this->uniqueSuffix(),
             'dispatched_by' => $this->userId,
         ]);
 

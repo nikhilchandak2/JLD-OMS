@@ -1,12 +1,13 @@
 <?php include __DIR__ . '/partials/reports-nav.php'; ?>
+<?php include __DIR__ . '/partials/reports-dates.php'; ?>
 
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-calendar-day me-2"></i>Daily Dispatch Report
+                <i class="bi bi-calendar-day me-2"></i>Daily dispatch report
             </h1>
-            <p class="page-subtitle">Party-wise and product-wise dispatch summary</p>
+            <p class="page-subtitle">Party and product dispatch totals from OMS records. These figures are not the Busy day file.</p>
         </div>
         <button class="btn btn-outline-success" onclick="exportDailyDispatchReport()">
             <i class="bi bi-file-earmark-excel me-1"></i> Export Excel
@@ -22,16 +23,16 @@
         <div class="row g-3 align-items-end">
             <div class="col-md-3">
                 <label for="filterDate" class="form-label">Date</label>
-                <input type="date" class="form-control" id="filterDate" value="<?= date('Y-m-d') ?>">
+                <input type="date" class="form-control" id="filterDate" value="<?= htmlspecialchars($omsToday) ?>">
                 <div class="form-text">Single-day report (use range below for multiple days)</div>
             </div>
             <div class="col-md-2">
                 <label for="filterStartDate" class="form-label">From</label>
-                <input type="date" class="form-control" id="filterStartDate" value="<?= date('Y-m-d') ?>">
+                <input type="date" class="form-control" id="filterStartDate" value="<?= htmlspecialchars($omsToday) ?>">
             </div>
             <div class="col-md-2">
                 <label for="filterEndDate" class="form-label">To</label>
-                <input type="date" class="form-control" id="filterEndDate" value="<?= date('Y-m-d') ?>">
+                <input type="date" class="form-control" id="filterEndDate" value="<?= htmlspecialchars($omsToday) ?>">
             </div>
             <div class="col-md-2">
                 <label for="filterParty" class="form-label">Party</label>
@@ -52,7 +53,7 @@
                     <option value="all">All companies</option>
                     <?php endif; ?>
                 </select>
-                <div class="form-text">Admins only — others use header switcher</div>
+                <div class="form-text">Admins can view every company here. Other roles follow the header company.</div>
             </div>
             <div class="col-12 col-md-auto">
                 <button class="btn btn-primary" onclick="loadDailyDispatchReport()">

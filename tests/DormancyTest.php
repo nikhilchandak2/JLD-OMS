@@ -231,6 +231,17 @@ class DormancyTest extends DatabaseTestCase
         self::assertContains($theirs, $allIds);
     }
 
+    public function testListFallsBackToTheLatestSnapshotWhenTodayHasNotRun(): void
+    {
+        $partyId = $this->createParty();
+        $this->job->run(self::AS_OF);
+
+        $list = $this->dormancy->listForActor($this->admin);
+        $ids = array_map(static fn(array $row) => (int)$row['party_id'], $list);
+        self::assertContains($partyId, $ids);
+        self::assertSame(self::AS_OF, $list[0]['computed_on'] ?? null);
+    }
+
     public function testSalesCannotOpenTheDirectorInbox(): void
     {
         $this->expectException(DormancyAuthorizationException::class);

@@ -2,10 +2,10 @@
 
 namespace Tests;
 
-use App\Services\ExitCriteriaNotMetException;
 use App\Services\HandoffAuthorizationException;
 use App\Services\HandoffException;
 use App\Services\HandoffImmutableException;
+use App\Repositories\OrderRepository;
 use App\Services\HandoffService;
 
 class HandoffTest extends CrmPipelineTestCase
@@ -75,26 +75,13 @@ class HandoffTest extends CrmPipelineTestCase
         ], $this->admin);
     }
 
-    public function testStageSixToSevenRequiresAValidSalesPacket(): void
+    public function testStageSixToSevenDoesNotRequireASalesPacket(): void
     {
         $dealId = (int)$this->captureDeal()['id'];
         $this->advanceTo($dealId, 6);
         $this->stages->saveCriteriaValues($dealId, ['final_terms_agreed' => 'Agreed on site'], $this->admin);
         $deal = $this->database->fetch("SELECT party_id FROM crm_deals WHERE id = ?", [$dealId]);
         $this->database->execute("UPDATE parties SET credit_limit = 10000000 WHERE id = ?", [(int)$deal['party_id']]);
-
-        try {
-            $this->stages->advance($dealId, $this->admin);
-            self::fail('Stage 6 → 7 must require a Sales→Dispatch packet.');
-        } catch (ExitCriteriaNotMetException $e) {
-            self::assertStringContainsString('Handoff packet', $e->getMessage());
-        }
-
-        $this->handoffs->create([
-            'packet_type' => HandoffService::TYPE_SALES_TO_DISPATCH,
-            'deal_id' => $dealId,
-            'payload' => $this->validSalesPayload(),
-        ], $this->admin);
 
         $moved = $this->stages->advance($dealId, $this->admin);
         self::assertSame(7, (int)$moved['stage']);
@@ -190,10 +177,23 @@ class HandoffTest extends CrmPipelineTestCase
     public function testDispatchViewTemplateHasNoReentryFieldsForTheReceivingTeam(): void
     {
         $page = file_get_contents(dirname(__DIR__) . '/templates/dispatch-handoffs.php');
-        self::assertStringContainsString('No packet field is a re-entry input', $page);
-        self::assertStringContainsString('Acknowledge only', $page);
-        $js = file_get_contents(dirname(__DIR__) . '/public/js/handoff.js');
-        self::assertStringContainsString('No packet field is a re-entry input', $js);
+        self::assertStringContainsString('Invoice review', $page);
+        self::assertStringNotContainsString('accOrderNo', $page);
+        self::assertStringNotContainsString('Sales → Dispatch', $page);
+    }
+
+    public function testAccountsPacketCanBeCreatedFromTheOrderNumber(): void
+    {
+        $orderId = $this->createOrder();
+        $order = (new OrderRepository())->findById($orderId);
+        self::assertNotNull($order);
+        $packet = $this->handoffs->create([
+            'packet_type' => HandoffService::TYPE_DISPATCH_TO_ACCOUNTS,
+            'order_no' => $order->orderNo,
+            'payload' => $this->validAccountsPayload(),
+        ], $this->admin);
+        self::assertSame($orderId, (int)$packet['order_id']);
+        self::assertSame($order->orderNo, $packet['order_no']);
     }
 
     /** @return array<string,mixed> */

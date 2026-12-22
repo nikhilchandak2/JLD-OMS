@@ -390,15 +390,20 @@ class GeofenceService
      */
     public function getActiveGeofences(): array
     {
+        return $this->listGeofences(true);
+    }
+
+    public function listGeofences(bool $activeOnly = false): array
+    {
         if (!TableSchema::hasTable('geofences')) {
             return [];
         }
-        $sql = "
-            SELECT * FROM geofences
-            WHERE is_active = 1
-            ORDER BY name ASC
-        ";
-        
+        $sql = "SELECT * FROM geofences";
+        if ($activeOnly) {
+            $sql .= " WHERE is_active = 1";
+        }
+        $sql .= " ORDER BY name ASC";
+
         $rows = $this->database->fetchAll($sql);
         return array_map(fn(array $row) => $this->hydrateGeofenceRow($row), $rows);
     }

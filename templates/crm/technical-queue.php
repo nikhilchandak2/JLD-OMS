@@ -1,10 +1,11 @@
 <!-- Technical queue — team-routed, overdue first. There is no per-person assignment by design. -->
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header mb-3">
     <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
         <div>
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-1">
-                    <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+                    <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
                     <li class="breadcrumb-item active">Technical queue</li>
                 </ol>
             </nav>
@@ -132,10 +133,14 @@ async function loadFlags() {
 
 function renderFlagCard(f) {
     const overdue = f.is_overdue ? '<span class="badge bg-danger ms-2">Overdue</span>' : '';
+    const canOpenDeal = <?= json_encode(in_array($user['role'] ?? '', ['admin', 'crm', 'sales', 'marketing', 'entry'], true)) ?>;
+    const canWorkQueue = <?= json_encode(in_array($user['role'] ?? '', ['admin', 'technical', 'crm'], true)) ?>;
     const dealLink = f.deal_id
-        ? '<a href="/crm/deals/' + f.deal_id + '">' + escapeHtml(f.deal_title || ('Deal #' + f.deal_id)) + '</a>'
+        ? (canOpenDeal
+            ? '<a href="/crm/deals/' + f.deal_id + '">' + escapeHtml(f.deal_title || ('Deal #' + f.deal_id)) + '</a>'
+            : escapeHtml(f.deal_title || ('Deal #' + f.deal_id)))
         : '<span class="text-muted">Existing account, no deal</span>';
-    const actions = (f.status === 'open' || f.status === 'claimed')
+    const actions = canWorkQueue && (f.status === 'open' || f.status === 'claimed')
         ? '<div class="d-flex gap-2 mt-2">' +
             (f.status === 'open' ? '<button class="btn btn-sm btn-outline-primary" data-claim="' + f.id + '">Claim</button>' : '') +
             '<button class="btn btn-sm btn-primary" data-resolve="' + f.id + '">Resolve</button>' +

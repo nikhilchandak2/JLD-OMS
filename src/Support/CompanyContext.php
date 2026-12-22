@@ -118,4 +118,14 @@ class CompanyContext
         }
         return $id;
     }
+
+    /** Prefer a stored company, then the header company. */
+    public static function companyIdOrActive(?int $preferred): int
+    {
+        if ($preferred !== null && $preferred > 0) {
+            return $preferred;
+        }
+
+        return self::getActiveCompanyId() ?? 0;
+    }
 }

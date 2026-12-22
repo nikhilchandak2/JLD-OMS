@@ -3,10 +3,11 @@ $forecastConfig = require dirname(__DIR__, 2) . '/config/forecast.php';
 $purpose = $forecastConfig['purpose_line'];
 ?>
 <!-- Time for 20 accounts if prefill is accepted: 20 Save taps (one per account), under 3 minutes. -->
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header mb-3">
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-1">
-            <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+            <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
             <li class="breadcrumb-item active">Monthly forecast</li>
         </ol>
     </nav>
@@ -15,7 +16,9 @@ $purpose = $forecastConfig['purpose_line'];
             <h1 class="page-title mb-0">Monthly forecast</h1>
             <p class="text-muted small mb-0">Grade ranges, pre-filled from the last three completed months of dispatches. Adjust what changed.</p>
         </div>
+        <?php if (in_array($user['role'] ?? '', ['admin', 'crm', 'sales', 'dispatch', 'entry'], true)): ?>
         <a href="/crm/forecasts/actuals" class="btn btn-outline-secondary">Forecast vs actual</a>
+        <?php endif; ?>
     </div>
 </div>
 

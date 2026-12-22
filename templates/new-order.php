@@ -1,3 +1,4 @@
+<?php $canAddProduct = in_array($user['role'] ?? '', ['admin', 'entry'], true); ?>
 <style>
 .new-order-section {
     border: none;
@@ -6,7 +7,7 @@
     overflow: hidden;
 }
 .new-order-section .card-header {
-    background: linear-gradient(135deg, rgba(43, 35, 94, 0.06), rgba(43, 35, 94, 0.02));
+    background: var(--jld-white);
     border-bottom: 1px solid var(--jld-border);
     font-weight: 600;
     color: var(--jld-primary);
@@ -21,34 +22,47 @@
     justify-content: space-between;
     align-items: flex-start;
     gap: 0.75rem;
-    padding: 0.65rem 0;
+    padding: .48rem 0;
     border-bottom: 1px solid var(--jld-border);
 }
 .new-order-summary .summary-row:last-child {
     border-bottom: none;
 }
 .new-order-summary .summary-label {
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--jld-gray);
+    font-size: .875rem;
+    color: var(--jld-dark-gray);
 }
 .new-order-summary .summary-value {
     font-weight: 600;
     color: var(--jld-primary);
     text-align: right;
+    overflow-wrap: anywhere;
+    font-size: .9rem;
 }
-.qty-preview-box {
-    background: rgba(43, 35, 94, 0.04);
-    border: 1px dashed var(--jld-border);
-    border-radius: 0.5rem;
-    padding: 1rem 1.25rem;
+#newOrderForm .card-body { padding: 1.1rem 1.25rem; }
+#newOrderForm .form-label { font-size: .9rem; }
+#newOrderForm .field-with-action :is(select, .select2-container) { min-width: 0; flex: 1; }
+#newOrderForm .btn-check:checked + .btn {
+    background: var(--jld-primary);
+    border-color: var(--jld-primary);
+    color: white;
 }
-.qty-preview-box .preview-main {
-    font-size: 1.125rem;
-    font-weight: 700;
-    color: var(--jld-primary);
+.new-order-summary .card-header { background: var(--oms-tint); }
+#summaryGrades > div { padding: .55rem 0; border-bottom: 1px solid var(--jld-border); overflow-wrap: anywhere; }
+#summaryGrades small { display: block; color: var(--jld-dark-gray); }
+.extra-grade-row { border-top: 1px solid var(--jld-border); padding-top: .5rem; }
+@media (min-width: 992px) {
+    #newOrderForm .new-order-summary {
+        position: sticky;
+        top: calc(var(--oms-header) + 1rem);
+        max-height: calc(100dvh - var(--oms-header) - 2rem);
+        overflow-y: auto;
+    }
+}
+@media (max-width: 575.98px) {
+    #newOrderForm .card-body { padding: .875rem; }
+    #newOrderForm .btn-group { width: 100%; }
+    #newOrderForm .btn-group .btn { padding-inline: .35rem; font-size: .85rem; }
 }
 .recurring-toggle-card {
     border: 1px solid var(--jld-border);
@@ -77,16 +91,21 @@
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
         <div>
             <h1 class="page-title mb-1">
-                <i class="bi bi-plus-circle me-2"></i>Create New Order
+                New order
             </h1>
             <p class="page-subtitle mb-0">
                 <?php if (!empty($active_company['name'])): ?>
-                Placing order for <span class="badge bg-primary"><?= htmlspecialchars($active_company['name']) ?></span>
-                <span class="text-muted ms-1">· switch company from header</span>
+                <?= htmlspecialchars($active_company['name']) ?> · Required fields are marked *
                 <?php else: ?>
                 Select a company from the header before creating an order
                 <?php endif; ?>
             </p>
+            <ol class="small text-muted mb-0 mt-2 ps-3">
+                <li>Customer and quantity</li>
+                <li>Dates and delivery</li>
+                <li>Order amount and credit check</li>
+                <li>Review, then create</li>
+            </ol>
         </div>
         <a href="/orders" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left me-1"></i> Back to Orders
@@ -96,8 +115,19 @@
 
 <div id="error-container" class="error-message"></div>
 <div id="success-container" class="error-message"></div>
+<div id="orderFormLoading" class="mb-3" role="status">Loading parties and products…</div>
+<button id="retryForm" type="button" class="btn btn-outline-primary mb-3" onclick="loadFormData()" hidden>Retry loading lists</button>
+<section id="captureReceipt" class="card p-4" tabindex="-1" hidden>
+    <h2 class="h5 text-primary" id="receiptTitle"></h2>
+    <p id="receiptStatus" role="status"></p>
+    <div class="d-flex gap-2 flex-wrap" id="receiptLinks"></div>
+    <div class="d-flex gap-2 flex-wrap mt-3">
+        <a href="/orders/new" class="btn btn-outline-primary">New order</a>
+        <a href="/orders" class="btn btn-outline-secondary">All orders</a>
+    </div>
+</section>
 
-<form id="newOrderForm">
+<form id="newOrderForm" hidden>
     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
     <input type="hidden" id="companyId" name="company_id" value="<?= (int)($active_company['id'] ?? 0) ?>">
 
@@ -107,12 +137,12 @@
             <!-- Customer & Product -->
             <div class="card new-order-section mb-4">
                 <div class="card-header py-3">
-                    <i class="bi bi-people me-2"></i>Customer &amp; Product
+                    1. Customer and grades
                 </div>
                 <div class="card-body">
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label for="partyId" class="form-label">Party <span class="text-danger">*</span></label>
+                            <label for="partyId" class="form-label">Delivery party <span class="text-danger">*</span></label>
                             <div class="d-flex gap-2 field-with-action">
                                 <select class="form-select searchable-select" id="partyId" name="party_id" required>
                                     <option value="">Select party…</option>
@@ -121,8 +151,7 @@
                                     <i class="bi bi-plus-lg"></i>
                                 </button>
                             </div>
-                            <?php $feedKey = 'ledger'; $mode = 'group'; include __DIR__ . '/partials/data-as-of-banner.php'; ?>
-                            <div id="creditStatusPanel" class="mt-2" style="display: none;"></div>
+                            <div class="form-text" id="prefillStatus" role="status"></div>
                         </div>
                         <div class="col-md-6">
                             <label for="productId" class="form-label">Product <span class="text-danger">*</span></label>
@@ -130,103 +159,74 @@
                                 <select class="form-select searchable-select" id="productId" name="product_id" required>
                                     <option value="">Select product…</option>
                                 </select>
+                                <?php if ($canAddProduct): ?>
                                 <button type="button" class="btn btn-outline-primary btn-add" onclick="openQuickAddModal('product')" title="Add product">
                                     <i class="bi bi-plus-lg"></i>
                                 </button>
+                                <?php endif; ?>
                             </div>
                         </div>
                     </div>
                     <div class="mt-3 pt-3 border-top">
-                        <div class="recurring-toggle-card" id="billingToggleCard">
-                            <div class="form-check form-switch mb-0">
-                                <input class="form-check-input" type="checkbox" id="billToOtherParty" name="bill_to_other_party">
-                                <label class="form-check-label" for="billToOtherParty">
-                                    <strong>Bill to another party</strong>
-                                    <span class="text-muted d-block small mt-1">Invoice will be raised in a different party's name (delivery party stays the same)</span>
-                                </label>
-                            </div>
-                        </div>
-                        <div class="mt-3" id="billingPartyOptions" style="display: none;">
-                            <label for="billingPartyId" class="form-label">Billing party <span class="text-danger">*</span></label>
-                            <select class="form-select searchable-select" id="billingPartyId" name="billing_party_id">
-                                <option value="">Select billing party…</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Quantity -->
-            <div class="card new-order-section mb-4">
-                <div class="card-header py-3">
-                    <i class="bi bi-box-seam me-2"></i>Order Quantity
-                </div>
-                <div class="card-body">
-                    <div class="mb-3">
-                        <label class="form-label d-block">Quantity mode <span class="text-danger">*</span></label>
-                        <div class="btn-group" role="group">
+                        <div class="btn-group" role="group" aria-label="Enter quantity in">
                             <input type="radio" class="btn-check" name="order_qty_mode" id="qtyModeTrucks" value="trucks" checked>
                             <label class="btn btn-outline-primary" for="qtyModeTrucks"><i class="bi bi-truck me-1"></i> Trucks</label>
                             <input type="radio" class="btn-check" name="order_qty_mode" id="qtyModeWeight" value="weight">
                             <label class="btn btn-outline-primary" for="qtyModeWeight"><i class="bi bi-speedometer2 me-1"></i> Weight (MT)</label>
                         </div>
                     </div>
-                    <div class="row g-3 align-items-end">
-                        <div class="col-md-4" id="trucksQtyGroup">
-                            <label for="orderQty" class="form-label">Number of Trucks <span class="text-danger">*</span></label>
-                            <input type="number" class="form-control form-control-lg" id="orderQty" name="order_qty_trucks" min="1" placeholder="e.g. 2">
+                    <div class="row g-3 align-items-end mt-0">
+                        <div class="col-sm-6" id="trucksQtyGroup">
+                            <label for="orderQty" class="form-label">Number of trucks <span class="text-danger">*</span></label>
+                            <input type="number" class="form-control" id="orderQty" name="order_qty_trucks" min="1" placeholder="e.g. 2">
                         </div>
-                        <div class="col-md-4" id="weightQtyGroup" style="display: none;">
-                            <label for="orderWeight" class="form-label">Total Weight (MT) <span class="text-danger">*</span></label>
-                            <input type="number" class="form-control form-control-lg" id="orderWeight" name="order_weight_tons" step="0.001" min="0.001" placeholder="e.g. 80">
+                        <div class="col-sm-6" id="weightQtyGroup" style="display: none;">
+                            <label for="orderWeight" class="form-label">Weight (MT) <span class="text-danger">*</span></label>
+                            <input type="number" class="form-control" id="orderWeight" name="order_weight_tons" step="0.001" min="0.001" placeholder="e.g. 80">
                         </div>
-                        <div class="col-md-4">
-                            <label for="tonsPerTruck" class="form-label">MT per Truck</label>
-                            <input type="number" class="form-control" id="tonsPerTruck" name="tons_per_truck" value="40" step="0.01" min="1">
+                        <div class="col-sm-6">
+                            <label for="tonsPerTruck" class="form-label">Capacity per truck (MT) · All grades *</label>
+                            <input type="number" class="form-control" id="tonsPerTruck" name="tons_per_truck" value="40" step="0.01" min="1" required>
                         </div>
-                        <div class="col-12">
-                            <div class="qty-preview-box">
-                                <div class="text-muted small mb-1">Preview</div>
-                                <div class="preview-main" id="qtyPreview">Enter quantity to see preview</div>
+                    </div>
+                    <div class="form-text" id="qtyPreview" aria-live="polite"></div>
+                    <details class="mt-3" id="moreOrderOptions">
+                        <summary class="small fw-semibold">Optional: extra grades, billing party or deal</summary>
+                        <div class="mt-3">
+                            <div id="billingToggleCard">
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" id="billToOtherParty" name="bill_to_other_party">
+                                    <label class="form-check-label" for="billToOtherParty">
+                                        Bill to another party
+                                    </label>
+                                </div>
                             </div>
+                            <div class="mt-3" id="billingPartyOptions" style="display: none;">
+                                <label for="billingPartyId" class="form-label">Billing party <span class="text-danger">*</span></label>
+                                <select class="form-select searchable-select" id="billingPartyId" name="billing_party_id">
+                                    <option value="">Select billing party…</option>
+                                </select>
+                            </div>
+                            <div id="dealOptions" class="mt-3" hidden>
+                                <label for="linkedDealId" class="form-label">Link an open deal (optional)</label>
+                                <select class="form-select" id="linkedDealId" name="deal_id">
+                                    <option value="">No deal — repeat order</option>
+                                </select>
+                            </div>
+                            <div class="mt-3" id="extraGrades"></div>
+                            <button type="button" class="btn btn-outline-secondary btn-sm mt-2" id="btnAddGrade">
+                                <i class="bi bi-plus-lg"></i> Add another grade
+                            </button>
+                            <div class="form-text" id="gradeHelp" hidden>Each grade creates a separate order with the same delivery settings.</div>
                         </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card new-order-section mb-4">
-                <div class="card-header py-3">
-                    <i class="bi bi-shield-check me-2"></i>Credit gate
-                </div>
-                <div class="card-body">
-                    <div class="row g-3">
-                        <div class="col-md-4">
-                            <label for="proposedOrderValue" class="form-label">Estimated value (₹)</label>
-                            <input type="number" class="form-control" id="proposedOrderValue" name="proposed_order_value" min="0" step="0.01" placeholder="Last rate × tonnes">
-                            <div class="form-text">Prefills from last dispatch rate. Confirmed only after submit.</div>
-                        </div>
-                        <div class="col-md-8">
-                            <label for="linkedDealId" class="form-label">Link an open deal (optional)</label>
-                            <select class="form-select" id="linkedDealId" name="deal_id">
-                                <option value="">No deal — repeat order</option>
-                            </select>
-                        </div>
-                        <div class="col-12">
-                            <label for="repReason" class="form-label">Reason if over the limit</label>
-                            <textarea class="form-control" id="repReason" name="rep_reason" rows="2" maxlength="500" placeholder="Required only when this order is over the group limit"></textarea>
-                        </div>
-                    </div>
-                    <div class="mt-3" id="extraGrades"></div>
-                    <button type="button" class="btn btn-outline-secondary btn-sm mt-2" id="btnAddGrade">
-                        <i class="bi bi-plus-lg"></i> Add another grade
-                    </button>
+                    </details>
                 </div>
             </div>
 
             <!-- Schedule & priority -->
             <div class="card new-order-section mb-4">
                 <div class="card-header py-3">
-                    <i class="bi bi-calendar3 me-2"></i>Schedule &amp; Priority
+                    2. Dates and delivery
                 </div>
                 <div class="card-body">
                     <div class="row g-3">
@@ -242,19 +242,10 @@
                             </select>
                         </div>
                     </div>
-                </div>
-            </div>
-
-            <!-- Delivery schedule -->
-            <div class="card new-order-section mb-4">
-                <div class="card-header py-3">
-                    <i class="bi bi-calendar3 me-2"></i>Delivery Schedule
-                </div>
-                <div class="card-body">
-                    <label class="form-label d-block mb-2">Delivery type</label>
+                    <div class="form-label mt-3">Delivery type</div>
                     <div class="btn-group flex-wrap mb-3" role="group" aria-label="Delivery type">
                         <input type="radio" class="btn-check" name="delivery_type" id="deliveryTypeNone" value="none" checked>
-                        <label class="btn btn-outline-secondary" for="deliveryTypeNone">As needed</label>
+                        <label class="btn btn-outline-primary" for="deliveryTypeNone">As needed</label>
                         <input type="radio" class="btn-check" name="delivery_type" id="deliveryTypeScheduled" value="scheduled">
                         <label class="btn btn-outline-primary" for="deliveryTypeScheduled"><i class="bi bi-calendar-event me-1"></i> Scheduled</label>
                         <input type="radio" class="btn-check" name="delivery_type" id="deliveryTypeRecurring" value="recurring">
@@ -281,7 +272,7 @@
                                     <input type="number" class="form-control" id="deliveryFrequency" name="delivery_frequency_days" min="1" placeholder="e.g. 7">
                                 </div>
                                 <div class="col-md-4">
-                                    <label for="totalDeliveries" class="form-label">Total deliveries</label>
+                                    <label for="totalDeliveries" class="form-label">Deliveries (first grade)</label>
                                     <input type="number" class="form-control bg-light" id="totalDeliveries" name="total_deliveries" readonly>
                                 </div>
                             </div>
@@ -293,13 +284,34 @@
                     </div>
                 </div>
             </div>
+            <div class="card new-order-section mb-4">
+                <div class="card-header py-3">3. Order amount and credit</div>
+                <div class="card-body">
+                    <label for="proposedOrderValue" class="form-label">Order amount (₹) *</label>
+                    <input type="number" class="form-control" id="proposedOrderValue" name="proposed_order_value" min="0.01" max="999999999999.99" step="0.01" placeholder="Filled from quantity × last rate" aria-describedby="estimateHelp" required>
+                    <div class="form-text" id="estimateHelp" aria-live="polite"></div>
+                    <button type="button" class="btn btn-link btn-sm p-0" id="useSuggestedEstimate" hidden>Use calculated amount</button>
+                    <div class="mt-2">
+                        <?php $feedKey = 'ledger'; $mode = 'group'; include __DIR__ . '/partials/data-as-of-banner.php'; ?>
+                    </div>
+                    <div id="creditStatusPanel" role="status" style="display: none;"></div>
+                    <div id="reasonOptions" class="mt-3" hidden>
+                        <label for="repReason" class="form-label">Reason for exceeding the credit limit *</label>
+                        <textarea class="form-control" id="repReason" name="rep_reason" rows="2" maxlength="500" placeholder="Explain why the order should proceed"></textarea>
+                    </div>
+                    <div class="form-check mt-3">
+                        <input type="checkbox" class="form-check-input" id="estimateConfirmed" name="estimate_confirmed" value="1" required>
+                        <label class="form-check-label" for="estimateConfirmed">I confirm this order amount and the quantities.</label>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- Summary sidebar -->
         <div class="col-lg-4">
-            <div class="card new-order-summary sticky-lg-top" style="top: 1rem;">
+            <div class="card new-order-summary">
                 <div class="card-header py-3">
-                    <h6 class="mb-0"><i class="bi bi-receipt me-2"></i>Order Summary</h6>
+                    <h2 class="h6 mb-0">4. Review order</h2>
                 </div>
                 <div class="card-body">
                     <div class="summary-row">
@@ -307,15 +319,12 @@
                         <span class="summary-value" id="summaryCompany"><?= htmlspecialchars($active_company['name'] ?? '—') ?></span>
                     </div>
                     <div class="summary-row">
-                        <span class="summary-label">Party</span>
+                        <span class="summary-label">Delivery party</span>
                         <span class="summary-value" id="summaryParty">—</span>
                     </div>
+                    <div id="summaryGrades"></div>
                     <div class="summary-row">
-                        <span class="summary-label">Product</span>
-                        <span class="summary-value" id="summaryProduct">—</span>
-                    </div>
-                    <div class="summary-row">
-                        <span class="summary-label">Quantity</span>
+                        <span class="summary-label">Total quantity</span>
                         <span class="summary-value" id="summaryQty">—</span>
                     </div>
                     <div class="summary-row">
@@ -343,10 +352,15 @@
                         <span class="summary-value" id="summaryRecurring">—</span>
                     </div>
 
-                    <div class="d-grid gap-2 mt-4">
+                    <div class="summary-row">
+                        <span class="summary-label">Estimate</span>
+                        <span class="summary-value" id="summaryEstimate">—</span>
+                    </div>
+                    <div id="captureError" class="alert alert-danger mt-2 p-2 small" role="alert" tabindex="-1" hidden></div>
+                    <div class="d-grid gap-2 mt-3">
                         <button type="submit" class="btn btn-primary btn-lg" id="submitBtn">
                             <span class="spinner-border spinner-border-sm d-none" id="submitSpinner"></span>
-                            <i class="bi bi-check-circle me-1"></i> Create Order
+                            <span id="submitLabel">Create order</span>
                         </button>
                         <button type="button" class="btn btn-outline-secondary" onclick="window.location.href='/orders'">
                             Cancel
@@ -374,24 +388,24 @@
                         <input type="text" class="form-control" id="quickPartyName" name="name" required>
                     </div>
                     <div class="mb-3">
-                        <label for="quickContactPerson" class="form-label">Contact Person *</label>
-                        <input type="text" class="form-control" id="quickContactPerson" name="contact_person" required>
+                        <label for="quickContactPerson" class="form-label">Contact Person</label>
+                        <input type="text" class="form-control" id="quickContactPerson" name="contact_person">
                     </div>
                     <div class="mb-3">
-                        <label for="quickGstNumber" class="form-label">GST No. *</label>
-                        <input type="text" class="form-control text-uppercase" id="quickGstNumber" name="gst_number" required maxlength="15" placeholder="15-character GSTIN">
+                        <label for="quickGstNumber" class="form-label">GST No.</label>
+                        <input type="text" class="form-control text-uppercase" id="quickGstNumber" name="gst_number" maxlength="15" placeholder="15-character GSTIN">
                     </div>
                     <div class="row">
                         <div class="col-md-6">
                             <div class="mb-3">
-                                <label for="quickPhone" class="form-label">Phone *</label>
-                                <input type="tel" class="form-control" id="quickPhone" name="phone" required>
+                                <label for="quickPhone" class="form-label">Phone</label>
+                                <input type="tel" class="form-control" id="quickPhone" name="phone">
                             </div>
                         </div>
                         <div class="col-md-6">
                             <div class="mb-3">
-                                <label for="quickEmail" class="form-label">Email *</label>
-                                <input type="email" class="form-control" id="quickEmail" name="email" required>
+                                <label for="quickEmail" class="form-label">Email</label>
+                                <input type="email" class="form-control" id="quickEmail" name="email">
                             </div>
                         </div>
                     </div>
@@ -438,87 +452,53 @@
 </div>
 
 
-<!-- Raise Credit Request Modal -->
-<div class="modal fade" id="creditRequestModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Raise Credit Request</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <form id="creditRequestForm">
-                <div class="modal-body">
-                    <div class="alert alert-warning" id="creditRequestInfo"></div>
-                    <div class="mb-3">
-                        <label for="requestedIncrease" class="form-label">Requested Credit Limit Increase</label>
-                        <input type="number" class="form-control" id="requestedIncrease" name="requested_limit_increase" min="1" step="0.01" placeholder="e.g., 100000">
-                        <div class="form-text">Suggested increase for the admin (admin decides the final amount)</div>
-                    </div>
-                    <div class="mb-3">
-                        <label for="creditRequestReason" class="form-label">Reason</label>
-                        <textarea class="form-control" id="creditRequestReason" name="reason" rows="2" maxlength="500" placeholder="Why should the credit limit be increased?"></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-warning">
-                        <i class="bi bi-shield-exclamation"></i> Submit Request
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
+<script src="/js/direct-order-credit.js?v=4b"></script>
 <script>
-const currentUserRole = <?= json_encode((string)($user['role'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-let partyCreditStatus = null;
+let directOrderCredit;
 
-function clearNewOrderForm() {
-    const form = document.getElementById('newOrderForm');
-    form.reset();
-    document.getElementById('orderDate').value = new Date().toISOString().split('T')[0];
-    document.getElementById('tonsPerTruck').value = '40';
-    document.getElementById('deliveryTypeNone').checked = true;
-    document.getElementById('creditStatusPanel').style.display = 'none';
-    document.getElementById('creditStatusPanel').innerHTML = '';
-    document.getElementById('billingPartyOptions').style.display = 'none';
-    document.getElementById('billingToggleCard')?.classList.remove('active');
-    document.getElementById('submitBtn').disabled = false;
-    syncDeliveryTypeUI();
-    if (typeof $.fn.select2 !== 'undefined') {
-        $('#partyId').val('').trigger('change');
-        $('#productId').val('').trigger('change');
-        $('#billingPartyId').val('').trigger('change');
-    }
-    toggleQtyMode();
-    updateQtyPreview();
-    updateOrderSummary();
+// Each grade is saved as its own order. Round trucks up per line, never on the combined weight.
+function orderPlan(lines) {
+    return lines.map(line => {
+        const capacity = line.tons_per_truck;
+        const byWeight = line.order_qty_mode === 'weight';
+        const trucks = byWeight ? Math.ceil(line.order_weight_tons / capacity) : line.order_qty_trucks;
+        const mt = byWeight ? line.order_weight_tons : trucks * capacity;
+        if (!(capacity >= 1 && mt > 0 && trucks > 0 && Number.isSafeInteger(trucks))) return null;
+        return { trucks, mt: Number(mt.toFixed(3)) };
+    });
+}
+
+function quantityText(trucks, mt) {
+    return `${trucks} truck${trucks === 1 ? '' : 's'} · ${mt.toLocaleString('en-IN', { maximumFractionDigits: 3 })} MT`;
 }
 
 function updateOrderSummary() {
+    if (!directOrderCredit) return;
     const partySelect = document.getElementById('partyId');
-    const productSelect = document.getElementById('productId');
-    const partyText = partySelect.selectedOptions[0]?.textContent?.trim() || '—';
-    const productText = productSelect.selectedOptions[0]?.textContent?.trim() || '—';
-    const partyVal = partySelect.value;
-    const productVal = productSelect.value;
-
-    document.getElementById('summaryParty').textContent =
-        partyVal && partyText !== 'Select party…' ? partyText : '—';
-    document.getElementById('summaryProduct').textContent =
-        productVal && productText !== 'Select product…' ? productText : '—';
-
-    const previewEl = document.getElementById('qtyPreview');
-    document.getElementById('summaryQty').textContent =
-        previewEl && previewEl.textContent !== 'Enter quantity to see preview'
-            ? previewEl.textContent
-            : '—';
-
-    const dateInput = document.getElementById('orderDate').value;
-    if (dateInput) {
-        document.getElementById('summaryDate').textContent = formatDate(dateInput);
-    }
+    document.getElementById('summaryParty').textContent = partySelect.value ? partySelect.selectedOptions[0].text : '—';
+    const plan = orderPlan(directOrderCredit.readLines());
+    const products = document.querySelectorAll('#productId, .extra-product');
+    const gradeList = document.getElementById('summaryGrades');
+    gradeList.replaceChildren();
+    plan.forEach((line, index) => {
+        const product = products[index];
+        const item = document.createElement('div');
+        item.textContent = product.value ? product.selectedOptions[0].text : `Grade ${index + 1} not selected`;
+        const quantity = document.createElement('small');
+        quantity.textContent = line ? quantityText(line.trucks, line.mt) : 'Enter quantity';
+        item.append(quantity);
+        gradeList.append(item);
+    });
+    document.getElementById('qtyPreview').textContent = plan[0] ? quantityText(plan[0].trucks, plan[0].mt) : '';
+    document.getElementById('summaryQty').textContent = plan.every(Boolean)
+        ? quantityText(plan.reduce((sum, row) => sum + row.trucks, 0), plan.reduce((sum, row) => sum + row.mt, 0))
+        : '—';
+    document.getElementById('gradeHelp').hidden = plan.length === 1;
+    document.getElementById('submitLabel').textContent = plan.length === 1 ? 'Create order' : `Create ${plan.length} orders`;
+    const estimate = document.getElementById('proposedOrderValue');
+    document.getElementById('summaryEstimate').textContent = estimate.value && estimate.validity.valid
+        ? `₹${formatMoney(estimate.value)}` : '—';
+    document.getElementById('summaryDate').textContent = formatDate(document.getElementById('orderDate').value);
 
     const priority = document.getElementById('priority').value;
     document.getElementById('summaryPriority').innerHTML =
@@ -529,9 +509,8 @@ function updateOrderSummary() {
     const billToOther = document.getElementById('billToOtherParty').checked;
     const billingSelect = document.getElementById('billingPartyId');
     const billingText = billingSelect.selectedOptions[0]?.textContent?.trim() || '';
-    document.getElementById('summaryBilling').textContent = billToOther && billingSelect.value
-        ? billingText
-        : 'Same as party';
+    document.getElementById('summaryBilling').textContent = billToOther
+        ? (billingSelect.value ? billingText : 'Select billing party') : 'Same as delivery';
 
     const deliveryType = document.querySelector('input[name="delivery_type"]:checked')?.value || 'none';
     const summaryDelivery = document.getElementById('summaryDeliveryType');
@@ -551,12 +530,7 @@ function updateOrderSummary() {
     } else if (deliveryType === 'recurring') {
         summaryDelivery.textContent = 'Recurring';
         summaryRecurringRow.style.display = '';
-        const totalDeliveries = document.getElementById('totalDeliveries').value;
-        const trucksPerDelivery = document.getElementById('trucksPerDelivery').value;
-        const frequency = document.getElementById('deliveryFrequency').value;
-        document.getElementById('summaryRecurring').textContent = totalDeliveries
-            ? `${totalDeliveries} deliveries · ${trucksPerDelivery || '?'} trucks every ${frequency || '?'} days`
-            : '—';
+        updateDeliveryPreview(plan);
     } else {
         summaryDelivery.textContent = 'As needed';
     }
@@ -566,117 +540,45 @@ function formatMoney(value) {
     return Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-async function checkPartyCredit(partyId) {
-    const panel = document.getElementById('creditStatusPanel');
-    const submitBtn = document.getElementById('submitBtn');
-    partyCreditStatus = null;
-    submitBtn.disabled = false;
-
-    if (!partyId) {
-        panel.style.display = 'none';
-        panel.innerHTML = '';
-        return;
-    }
-
-    try {
-        const companyId = document.getElementById('companyId').value;
-        const proposed = document.getElementById('proposedOrderValue')?.value || 0;
-        const response = await apiCall(`/api/credit/evaluate?party_id=${partyId}&company_id=${companyId}&proposed_order_value=${encodeURIComponent(proposed)}`);
-        const status = response.data;
-        partyCreditStatus = status;
-
-        const tier = Number(status.tier);
-        const tone = tier === 1 ? 'success' : (tier === 2 ? 'warning' : 'danger');
-        const label = tier === 1
-            ? 'Within limit — will auto-clear on submit'
-            : (tier === 2
-                ? 'Up to 10% over — may proceed pending Director confirmation'
-                : 'Over the 10% band, or no limit — nothing proceeds until the Director decides');
-        const headroom = status.headroom == null ? '—' : formatMoney(status.headroom);
-        const asOf = status.ledger_as_of || 'no contributing feed';
-        const missing = (status.missing_entities || []).map(function (e) { return e.company_name || ('#' + e.company_id); }).join(', ');
-
-        panel.innerHTML = `
-            <div class="alert alert-${tone} py-2 mb-0">
-                <small>
-                    <strong>Tier ${tier}.</strong> ${label}<br>
-                    Headroom: <strong>₹${headroom}</strong>
-                    · as of ${escapeHtml(String(asOf))}${missing ? ' · missing: ' + escapeHtml(missing) : ''}
-                    · not live
-                </small>
-            </div>`;
-        panel.style.display = 'block';
-        await loadPrefill(partyId);
-    } catch (e) {
-        panel.innerHTML = `<div class="alert alert-secondary py-2 mb-0"><small>${escapeHtml(e.message)}</small></div>`;
-        panel.style.display = 'block';
-    }
-}
-
-async function loadPrefill(partyId) {
-    try {
-        const res = await apiCall(`/api/credit/parties/${partyId}/prefill`);
-        const grades = res.data.recent_grades || [];
-        const deals = res.data.open_deals || [];
-        const dealSel = document.getElementById('linkedDealId');
-        if (dealSel) {
-            dealSel.innerHTML = '<option value="">No deal — repeat order</option>' + deals.map(function (d) {
-                return `<option value="${d.id}">#${d.id} stage ${d.stage}${d.grades ? ' · ' + escapeHtml(d.grades) : ''}</option>`;
-            }).join('');
-        }
-
-        if (!grades.length) return;
-        const first = grades[0];
-        const productSel = document.getElementById('productId');
-        if (productSel && !productSel.value && first.product_id) {
-            if (typeof $.fn.select2 !== 'undefined') {
-                $('#productId').val(String(first.product_id)).trigger('change');
-            } else {
-                productSel.value = String(first.product_id);
-            }
-            if (first.order_qty_mode === 'weight' && first.order_weight_tons) {
-                document.getElementById('qtyModeWeight').checked = true;
-                document.getElementById('orderWeight').value = first.order_weight_tons;
-            } else if (first.order_qty_trucks) {
-                document.getElementById('orderQty').value = first.order_qty_trucks;
-            }
-            if (first.tons_per_truck) document.getElementById('tonsPerTruck').value = first.tons_per_truck;
-            toggleQtyMode();
-            updateQtyPreview();
-        }
-        if (first.last_rate && (first.order_weight_tons || first.order_qty_trucks)) {
-            const tonnes = first.order_weight_tons || (first.order_qty_trucks * (first.tons_per_truck || 40));
-            const proposed = document.getElementById('proposedOrderValue');
-            if (proposed && !proposed.value) proposed.value = (first.last_rate * tonnes).toFixed(2);
-        }
-    } catch (e) {
-        /* prefill is optional */
-    }
-}
-
 document.getElementById('btnAddGrade')?.addEventListener('click', function () {
     const wrap = document.getElementById('extraGrades');
     wrap.insertAdjacentHTML('beforeend', `<div class="extra-grade-row row g-2 align-items-end mb-2">
-        <div class="col-md-5"><label class="form-label small">Extra grade</label>
-            <select class="form-select extra-product">${document.getElementById('productId').innerHTML}</select></div>
-        <div class="col-md-3"><label class="form-label small">Trucks</label>
-            <input type="number" class="form-control extra-trucks" min="1"></div>
-        <div class="col-md-3"><label class="form-label small">Weight MT</label>
-            <input type="number" class="form-control extra-weight" step="0.001" min="0"></div>
-        <div class="col-md-1"><button type="button" class="btn btn-outline-danger btn-sm" onclick="this.closest('.extra-grade-row').remove()">×</button></div>
+        <label class="col-md-5">Extra grade
+            <select class="form-select extra-product" required>${document.getElementById('productId').innerHTML}</select></label>
+        <label class="col-5 col-md-3">Unit
+            <select class="form-select extra-unit"><option value="trucks">Trucks</option><option value="weight">MT</option></select></label>
+        <label class="col-5 col-md-3">Quantity
+            <input type="number" class="form-control extra-trucks" aria-label="Extra trucks" min="1">
+            <input type="number" class="form-control extra-weight" aria-label="Extra weight in MT" step="0.001" min="0.001" hidden disabled></label>
+        <div class="col-2 col-md-1"><button type="button" class="btn btn-outline-danger remove-grade px-2" aria-label="Remove grade">×</button></div>
     </div>`);
+    const product = wrap.lastElementChild.querySelector('.extra-product');
+    product.value = '';
+    product.focus();
+    const more = document.getElementById('moreOrderOptions');
+    if (more) more.open = true;
+    directOrderCredit.refresh();
 });
 
 async function loadFormData() {
+    const form = document.getElementById('newOrderForm');
+    const loading = document.getElementById('orderFormLoading');
+    const retry = document.getElementById('retryForm');
+    loading.hidden = false;
+    retry.hidden = true;
+    showError('');
     try {
         const defaultCompanyId = <?= (int)($active_company['id'] ?? 0) ?>;
         if (defaultCompanyId <= 0) {
             showError('Please select a company using the header switcher before creating an order.');
-            document.getElementById('submitBtn').disabled = true;
+            return;
         }
 
-        // Load parties
-        const partiesResponse = await apiCall('/api/reports/parties');
+        // A party selection can immediately prefill a product.
+        const [partiesResponse, productsResponse] = await Promise.all([
+            apiCall('/api/reports/parties'),
+            apiCall('/api/reports/products')
+        ]);
         const partySelect = document.getElementById('partyId');
         
         partySelect.innerHTML = '<option value="">Select party…</option>';
@@ -697,7 +599,6 @@ async function loadFormData() {
         });
         
         // Load products
-        const productsResponse = await apiCall('/api/reports/products');
         const productSelect = document.getElementById('productId');
         
         productSelect.innerHTML = '<option value="">Select product…</option>';
@@ -708,25 +609,25 @@ async function loadFormData() {
             productSelect.appendChild(option);
         });
         
-        // Initialize Select2 for searchable dropdowns after a short delay
-        setTimeout(() => {
-            if (typeof $.fn.select2 !== 'undefined') {
-                $('.searchable-select').select2({
-                    theme: 'bootstrap-5',
-                    width: '100%',
-                    placeholder: function() {
-                        return $(this).data('placeholder') || 'Select an option...';
-                    },
-                    allowClear: true,
-                    dropdownParent: $('body')
-                });
-            } else {
-                console.warn('Select2 not loaded, using regular dropdowns');
-            }
-        }, 100);
-        
+        form.hidden = false;
+        if (window.jQuery?.fn.select2) {
+            $('.searchable-select').each(function () {
+                $(this).select2({ theme: 'bootstrap-5', width: '100%', placeholder: this.options[0].text, allowClear: true });
+            });
+        }
+        const requestedParty = new URLSearchParams(location.search).get('party_id');
+        if (requestedParty && Array.from(partySelect.options).some(option => option.value === requestedParty)) {
+            partySelect.value = requestedParty;
+            if (window.jQuery) $('#partyId').trigger('change');
+            else partySelect.dispatchEvent(new Event('change'));
+        }
+        updateOrderSummary();
     } catch (error) {
+        form.hidden = true;
+        retry.hidden = false;
         showError('Failed to load form data: ' + error.message);
+    } finally {
+        loading.hidden = true;
     }
 }
 
@@ -771,11 +672,11 @@ document.getElementById('quickAddPartyForm').addEventListener('submit', async fu
             const partySelect = document.getElementById('partyId');
             const newOption = new Option(result.data.name, result.data.id, true, true);
             partySelect.add(newOption);
+            document.getElementById('billingPartyId').add(new Option(result.data.name, result.data.id));
             
             // Refresh Select2 if available
-            if (typeof $.fn.select2 !== 'undefined') {
-                $('#partyId').trigger('change');
-            }
+            if (window.jQuery) $('#partyId').trigger('change');
+            else partySelect.dispatchEvent(new Event('change'));
             
             // Close modal and reset form
             bootstrap.Modal.getInstance(document.getElementById('quickAddPartyModal')).hide();
@@ -819,11 +720,11 @@ document.getElementById('quickAddProductForm').addEventListener('submit', async 
             const productSelect = document.getElementById('productId');
             const newOption = new Option(result.data.name, result.data.id, true, true);
             productSelect.add(newOption);
+            document.querySelectorAll('.extra-product').forEach(select => select.add(new Option(result.data.name, result.data.id)));
             
             // Refresh Select2 if available
-            if (typeof $.fn.select2 !== 'undefined') {
-                $('#productId').trigger('change');
-            }
+            if (window.jQuery) $('#productId').trigger('change');
+            else productSelect.dispatchEvent(new Event('change'));
             
             // Close modal and reset form
             bootstrap.Modal.getInstance(document.getElementById('quickAddProductModal')).hide();
@@ -844,38 +745,23 @@ document.getElementById('newOrderForm').addEventListener('submit', async functio
     
     const submitBtn = document.getElementById('submitBtn');
     const submitSpinner = document.getElementById('submitSpinner');
+    if (submitBtn.disabled || this.hidden) return;
+    const errorBox = document.getElementById('captureError');
+    errorBox.hidden = true;
     const formData = new FormData(this);
     
     // Show loading state
     submitBtn.disabled = true;
     submitSpinner.classList.remove('d-none');
-    
+    let submitted = false;
+    let confirmed = false;
     try {
-        const qtyMode = formData.get('order_qty_mode') || 'trucks';
         const deliveryType = formData.get('delivery_type') || 'none';
         const billToOtherParty = formData.has('bill_to_other_party');
-        const extraLines = Array.from(document.querySelectorAll('.extra-grade-row')).map(function (row) {
-            const pid = parseInt(row.querySelector('.extra-product')?.value || '0', 10);
-            if (!pid) return null;
-            const trucks = parseInt(row.querySelector('.extra-trucks')?.value || '0', 10);
-            const weight = parseFloat(row.querySelector('.extra-weight')?.value || '0');
-            return {
-                product_id: pid,
-                order_qty_mode: weight > 0 ? 'weight' : 'trucks',
-                order_qty_trucks: trucks || null,
-                order_weight_tons: weight || null,
-                tons_per_truck: parseFloat(formData.get('tons_per_truck')) || 40
-            };
-        }).filter(Boolean);
-
         const orderData = {
+            ...directOrderCredit.confirmedOrder(),
             company_id: parseInt(formData.get('company_id')),
             order_date: formData.get('order_date'),
-            product_id: parseInt(formData.get('product_id')),
-            order_qty_mode: qtyMode,
-            order_qty_trucks: qtyMode === 'trucks' ? parseInt(formData.get('order_qty_trucks')) : null,
-            order_weight_tons: qtyMode === 'weight' ? parseFloat(formData.get('order_weight_tons')) : null,
-            tons_per_truck: parseFloat(formData.get('tons_per_truck')) || 40,
             party_id: parseInt(formData.get('party_id')),
             bill_to_other_party: billToOtherParty,
             billing_party_id: billToOtherParty && formData.get('billing_party_id')
@@ -894,19 +780,12 @@ document.getElementById('newOrderForm').addEventListener('submit', async functio
             total_deliveries: deliveryType === 'recurring' && formData.get('total_deliveries')
                 ? parseInt(formData.get('total_deliveries'))
                 : null,
-            proposed_order_value: formData.get('proposed_order_value') ? parseFloat(formData.get('proposed_order_value')) : 0,
             rep_reason: (formData.get('rep_reason') || '').trim(),
-            deal_id: formData.get('deal_id') ? parseInt(formData.get('deal_id')) : null,
-            lines: extraLines.length ? [{
-                product_id: parseInt(formData.get('product_id')),
-                order_qty_mode: qtyMode,
-                order_qty_trucks: qtyMode === 'trucks' ? parseInt(formData.get('order_qty_trucks')) : null,
-                order_weight_tons: qtyMode === 'weight' ? parseFloat(formData.get('order_weight_tons')) : null,
-                tons_per_truck: parseFloat(formData.get('tons_per_truck')) || 40,
-                scheduled_dispatch_date: deliveryType === 'scheduled' ? (formData.get('scheduled_dispatch_date') || null) : null
-            }].concat(extraLines) : undefined
+            deal_id: formData.get('deal_id') ? parseInt(formData.get('deal_id')) : null
         };
         
+        this.inert = true;
+        submitted = true;
         const response = await fetch('/api/credit/capture', {
             method: 'POST',
             headers: {
@@ -917,27 +796,47 @@ document.getElementById('newOrderForm').addEventListener('submit', async functio
         });
         const result = await response.json();
 
-        if (!response.ok) {
-            if (result.evaluation) {
-                partyCreditStatus = result.evaluation;
-                await checkPartyCredit(orderData.party_id);
+        if (!response.ok || !result.success) {
+            submitted = response.status >= 500;
+            if (Number(result.evaluation?.tier) > 1) {
+                this.inert = false;
+                directOrderCredit.showRequiredReason();
+                return;
             }
-            throw new Error(result.error || 'Failed to create order');
+            throw new Error(result.error || 'Could not create this order.');
         }
 
-        const first = (result.data && result.data.orders && result.data.orders[0]) || {};
-        showSuccess((result.message || 'Order captured') + (first.order_no ? '! Order No: ' + first.order_no : ''));
-        
-        clearNewOrderForm();
-        
-        setTimeout(() => {
-            window.location.href = '/orders';
-        }, 2000);
-        
+        const orders = result.data?.orders;
+        if (!Array.isArray(orders) || !orders.length || orders.some(o => !(Number(o.id) > 0))) {
+            throw new Error('Order numbers were not returned.');
+        }
+        const receipt = document.getElementById('captureReceipt');
+        document.getElementById('receiptTitle').textContent = orders.length === 1 ? 'Order created' : `${orders.length} orders created`;
+        document.getElementById('receiptStatus').textContent = result.message || 'Open an order to see its status.';
+        const links = document.getElementById('receiptLinks');
+        links.replaceChildren();
+        for (const order of orders) {
+            const link = document.createElement('a');
+            link.className = 'btn btn-primary';
+            link.href = `/orders/${Number(order.id)}`;
+            link.textContent = `View ${order.order_no || '#' + order.id}`;
+            links.append(link);
+        }
+        confirmed = true;
+        this.hidden = true;
+        showSuccess('');
+        receipt.hidden = false;
+        receipt.focus();
     } catch (error) {
-        showError(error.message);
+        this.inert = false;
+        errorBox.textContent = submitted
+            ? 'Could not confirm the save. Check All orders before trying again to avoid duplicates.'
+            : error.message;
+        errorBox.hidden = false;
+        errorBox.focus();
     } finally {
-        submitBtn.disabled = false;
+        this.inert = false;
+        submitBtn.disabled = confirmed;
         submitSpinner.classList.add('d-none');
     }
 });
@@ -956,8 +855,10 @@ function syncDeliveryTypeUI() {
     recurringOptions.style.display = deliveryType === 'recurring' ? 'block' : 'none';
 
     dateInput.required = deliveryType === 'scheduled';
+    dateInput.disabled = !dateInput.required;
     trucksPerDelivery.required = deliveryType === 'recurring';
     deliveryFrequency.required = deliveryType === 'recurring';
+    trucksPerDelivery.disabled = deliveryFrequency.disabled = deliveryType !== 'recurring';
     totalDeliveries.required = deliveryType === 'recurring';
 
     if (deliveryType === 'scheduled') {
@@ -972,8 +873,6 @@ function syncDeliveryTypeUI() {
     if (deliveryType !== 'recurring') {
         document.getElementById('deliveryPreview').style.display = 'none';
         totalDeliveries.value = '';
-    } else {
-        updateDeliveryPreview();
     }
 
     updateOrderSummary();
@@ -992,12 +891,14 @@ document.getElementById('billToOtherParty').addEventListener('change', function(
         options.style.display = 'block';
         card?.classList.add('active');
         billingSelect.required = true;
+        const more = document.getElementById('moreOrderOptions');
+        if (more) more.open = true;
     } else {
         options.style.display = 'none';
         card?.classList.remove('active');
         billingSelect.required = false;
         billingSelect.value = '';
-        if (typeof $.fn.select2 !== 'undefined') {
+        if (window.jQuery?.fn.select2) {
             $('#billingPartyId').trigger('change');
         }
     }
@@ -1018,63 +919,40 @@ document.getElementById('orderDate').addEventListener('change', function() {
 });
 
 // Handle recurring delivery preview
-function updateDeliveryPreview() {
+function updateDeliveryPreview(plan) {
     const orderDate = document.getElementById('orderDate').value;
-    const trucksPerDelivery = parseInt(document.getElementById('trucksPerDelivery').value);
-    const deliveryFrequency = parseInt(document.getElementById('deliveryFrequency').value);
-    const totalTrucks = parseInt(document.getElementById('orderQty').value);
-    
-    if (!orderDate || !trucksPerDelivery || !deliveryFrequency || !totalTrucks) {
+    const trucksPerDelivery = Number(document.getElementById('trucksPerDelivery').value);
+    const deliveryFrequency = Number(document.getElementById('deliveryFrequency').value);
+    const summary = document.getElementById('summaryRecurring');
+    if (!orderDate || ![trucksPerDelivery, deliveryFrequency].every(v => Number.isSafeInteger(v) && v > 0) || !plan.every(Boolean)) {
+        summary.textContent = '—';
         document.getElementById('deliveryPreview').style.display = 'none';
         document.getElementById('totalDeliveries').value = '';
         return;
     }
     
-    // Auto-calculate total deliveries
-    const totalDeliveries = Math.ceil(totalTrucks / trucksPerDelivery);
-    document.getElementById('totalDeliveries').value = totalDeliveries;
-    
-    // Generate preview schedule with proper truck distribution
-    let currentDate = new Date(orderDate);
-    let scheduleHtml = '<div class="row">';
-    let remainingTrucks = totalTrucks;
-    
-    for (let i = 1; i <= Math.min(totalDeliveries, 5); i++) {
-        let trucksForThisDelivery;
-        
-        if (i === totalDeliveries) {
-            // Last delivery gets remaining trucks (handles odd figures)
-            trucksForThisDelivery = remainingTrucks;
-        } else {
-            // Regular delivery gets standard quantity
-            trucksForThisDelivery = Math.min(trucksPerDelivery, remainingTrucks);
-            remainingTrucks -= trucksForThisDelivery;
+    const counts = plan.map(line => Math.ceil(line.trucks / trucksPerDelivery));
+    document.getElementById('totalDeliveries').value = counts[0];
+    summary.textContent = `${trucksPerDelivery} per grade every ${deliveryFrequency} day${deliveryFrequency === 1 ? '' : 's'}`;
+    document.getElementById('schedulePreview').innerHTML = plan.map((line, index) => {
+        const count = counts[index];
+        const dates = [];
+        const date = new Date(orderDate + 'T00:00:00Z');
+        for (let n = 0; n < Math.min(count, 5); n++) {
+            if (!Number.isFinite(date.getTime())) break;
+            const load = Math.min(trucksPerDelivery, line.trucks - n * trucksPerDelivery);
+            dates.push(`${formatDate(date.toISOString().slice(0, 10))}: ${load} truck${load === 1 ? '' : 's'}`);
+            date.setUTCDate(date.getUTCDate() + deliveryFrequency);
         }
-        
-        scheduleHtml += `
-            <div class="col-md-6 mb-2">
-                <strong>Delivery ${i}:</strong> ${formatDate(currentDate.toISOString().slice(0, 10))} - ${trucksForThisDelivery} trucks
-                ${i === totalDeliveries && trucksForThisDelivery !== trucksPerDelivery ? '<span class="text-info">(adjusted)</span>' : ''}
-            </div>
-        `;
-        currentDate.setDate(currentDate.getDate() + deliveryFrequency);
-    }
-    
-    if (totalDeliveries > 5) {
-        scheduleHtml += `<div class="col-12"><em>... and ${totalDeliveries - 5} more deliveries</em></div>`;
-    }
-    
-    scheduleHtml += '</div>';
-    scheduleHtml += `<div class="mt-2 text-muted"><small>Total: ${totalTrucks} trucks across ${totalDeliveries} deliveries</small></div>`;
-    
-    document.getElementById('schedulePreview').innerHTML = scheduleHtml;
+        if (count > dates.length) dates.push(`+${count - dates.length} more`);
+        return `<div><strong>Grade ${index + 1} · ${count} ${count === 1 ? 'delivery' : 'deliveries'}</strong><br>${dates.join(' · ')}</div>`;
+    }).join('');
     document.getElementById('deliveryPreview').style.display = 'block';
 }
 
 // Add event listeners for preview updates
-['trucksPerDelivery', 'deliveryFrequency', 'orderQty', 'orderWeight', 'tonsPerTruck', 'orderDate'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener('input', () => { updateQtyPreview(); updateDeliveryPreview(); updateOrderSummary(); });
+['trucksPerDelivery', 'deliveryFrequency', 'orderDate'].forEach(id => {
+    document.getElementById(id).addEventListener('input', updateOrderSummary);
 });
 
 document.getElementById('orderDate').addEventListener('change', updateOrderSummary);
@@ -1091,63 +969,20 @@ function toggleQtyMode() {
     const orderQty = document.getElementById('orderQty');
     const orderWeight = document.getElementById('orderWeight');
 
-    if (mode === 'weight') {
-        trucksGroup.style.display = 'none';
-        weightGroup.style.display = 'block';
-        orderQty.removeAttribute('required');
-        orderWeight.setAttribute('required', 'required');
-    } else {
-        trucksGroup.style.display = 'block';
-        weightGroup.style.display = 'none';
-        orderWeight.removeAttribute('required');
-        orderQty.setAttribute('required', 'required');
-    }
-    updateQtyPreview();
-    updateOrderSummary();
-}
-
-function updateQtyPreview() {
-    const mode = document.querySelector('input[name="order_qty_mode"]:checked')?.value || 'trucks';
-    const tonsPerTruck = parseFloat(document.getElementById('tonsPerTruck').value) || 40;
-    const preview = document.getElementById('qtyPreview');
-    if (!preview) return;
-
-    if (mode === 'weight') {
-        const weight = parseFloat(document.getElementById('orderWeight').value) || 0;
-        const trucks = weight > 0 ? Math.max(1, Math.ceil(weight / tonsPerTruck)) : 0;
-        preview.textContent = weight > 0
-            ? `${weight.toLocaleString('en-IN')} MT ≈ ${trucks} truck(s) @ ${tonsPerTruck} MT/truck`
-            : 'Enter weight in metric tons';
-    } else {
-        const trucks = parseInt(document.getElementById('orderQty').value) || 0;
-        const weight = trucks > 0 ? (trucks * tonsPerTruck).toLocaleString('en-IN') : '0';
-        preview.textContent = trucks > 0
-            ? `${trucks} truck(s) ≈ ${weight} MT @ ${tonsPerTruck} MT/truck`
-            : 'Enter number of trucks';
-    }
+    trucksGroup.style.display = mode === 'weight' ? 'none' : 'block';
+    weightGroup.style.display = mode === 'weight' ? 'block' : 'none';
+    orderQty.disabled = orderWeight.required = mode === 'weight';
+    orderWeight.disabled = orderQty.required = mode !== 'weight';
     updateOrderSummary();
 }
 
 // Load form data on page load
 document.addEventListener('DOMContentLoaded', function() {
     toggleQtyMode();
-    updateQtyPreview();
     syncDeliveryTypeUI();
+    directOrderCredit = initDirectOrderCredit();
+    if (window.jQuery) $('#billingPartyId').on('change', updateOrderSummary);
     loadFormData();
-
-    // Credit gate check on party selection (jQuery event covers Select2 too)
-    $('#partyId').on('change', function() {
-        checkPartyCredit(this.value);
-        updateOrderSummary();
-    });
-    $('#productId').on('change', updateOrderSummary);
-    const proposedEl = document.getElementById('proposedOrderValue');
-    if (proposedEl) {
-        proposedEl.addEventListener('change', function () {
-            const partyId = document.getElementById('partyId').value;
-            if (partyId) checkPartyCredit(partyId);
-        });
-    }
     updateOrderSummary();
 });
 </script>

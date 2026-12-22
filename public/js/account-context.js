@@ -37,9 +37,14 @@
 
     async function ensureMeta() {
         if (meta) return meta;
-        const res = await apiCall('/api/crm/account-context/meta');
-        meta = res.data || {};
-        return meta;
+        try {
+            const res = await apiCall('/api/crm/account-context/meta');
+            meta = res.data || {};
+            return meta;
+        } catch (e) {
+            meta = {};
+            return meta;
+        }
     }
 
     function val(root, name) {
@@ -260,7 +265,11 @@
         const form = container.querySelector('[data-issue-form]');
         if (form) {
             const raised = form.querySelector('[name="raised_on"]');
-            if (raised && !raised.value) raised.value = new Date().toISOString().slice(0, 10);
+            if (raised && !raised.value) {
+                raised.value = typeof omsToday === 'function'
+                    ? omsToday()
+                    : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+            }
             form.addEventListener('submit', async function (e) {
                 e.preventDefault();
                 const fd = new FormData(form);
@@ -306,6 +315,11 @@
 
     function renderContextPanel(container, partyId, snapshot, canEdit) {
         if (!container) return;
+        if (!snapshot || !snapshot.capabilities || !snapshot.capabilities.view_context) {
+            container.classList.add('d-none');
+            return;
+        }
+        container.classList.remove('d-none');
         const ctx = snapshot.context || {};
         const body = container.querySelector('[data-context-body]');
         if (!canEdit && !ctx.filled) {
@@ -409,6 +423,7 @@
         async function reload() {
             const res = await apiCall('/api/crm/parties/' + partyId + '/account-context');
             const snap = res.data;
+            if (snap && snap.contact_meta) meta = Object.assign({}, meta || {}, snap.contact_meta);
             const caps = snap.capabilities || {};
             renderContactEditor(document.getElementById('contactEditor'), partyId, snap.contacts.items, users, !!caps.edit_contacts);
             renderCompetitorPanel(document.getElementById('competitorPanel'), partyId, snap, !!caps.edit_competitors);

@@ -16,6 +16,8 @@ class DealServiceTest extends CrmPipelineTestCase
 
         self::assertSame(1, (int)$deal['stage']);
         self::assertSame('active', $deal['status']);
+        self::assertNotSame('', (string)($deal['party_name'] ?? ''));
+        self::assertArrayHasKey('owner_name', $deal);
         self::assertSame('whatsapp', $deal['source']);
         self::assertSame('2026-01-05', $deal['inquiry_date']);
         self::assertEqualsCanonicalizing(['J-11', 'JJN-1'], array_column($deal['grades'], 'grade_code'));

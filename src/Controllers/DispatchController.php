@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Services\AuthService;
 use App\Services\DispatchService;
 use App\Services\DispatchTransferService;
+use App\Repositories\OrderRepository;
 use App\Support\CompanyContext;
 use App\Support\IndianDate;
 
@@ -13,12 +14,14 @@ class DispatchController
     private AuthService $authService;
     private DispatchService $dispatchService;
     private DispatchTransferService $dispatchTransferService;
+    private OrderRepository $orderRepository;
     
     public function __construct()
     {
         $this->authService = new AuthService();
         $this->dispatchService = new DispatchService();
         $this->dispatchTransferService = new DispatchTransferService();
+        $this->orderRepository = new OrderRepository();
     }
     
     public function index(): void
@@ -41,8 +44,18 @@ class DispatchController
             return;
         }
 
+        $orderId = isset($_GET['order_id']) ? max(0, (int)$_GET['order_id']) : null;
+        $orderNo = isset($_GET['order_no']) ? trim((string)$_GET['order_no']) : '';
+        if (!$orderId && $orderNo !== '') {
+            $order = (new OrderRepository())->findByOrderNo($orderNo);
+            $companyId = CompanyContext::getActiveCompanyId();
+            $orderId = ($order && ($companyId === null || $order->companyId === $companyId))
+                ? $order->id
+                : -1;
+        }
+
         $filters = CompanyContext::mergeFilter([
-            'order_id' => isset($_GET['order_id']) ? max(0, (int)$_GET['order_id']) : null,
+            'order_id' => $orderId,
             'start_date' => $_GET['start_date'] ?? null,
             'end_date' => $_GET['end_date'] ?? null,
             'status' => $status !== '' ? $status : null,
@@ -168,6 +181,12 @@ class DispatchController
         }
         
         try {
+            $order = $this->orderRepository->findById($orderId);
+            if (!$order || !$this->orderBelongsToActiveCompany($order)) {
+                http_response_code(404);
+                echo json_encode(['error' => 'Order not found']);
+                return;
+            }
             $dispatchData = [
                 'order_id' => $orderId,
                 'dispatch_date' => IndianDate::toStorage($input['dispatch_date']),
@@ -206,7 +225,7 @@ class DispatchController
         }
 
         $dispatch = $this->dispatchService->getDispatchById($id);
-        if (!$dispatch || empty($dispatch->ewayBillFilePath)) {
+        if (!$dispatch || empty($dispatch->ewayBillFilePath) || !$this->dispatchBelongsToActiveCompany($dispatch)) {
             http_response_code(404);
             echo json_encode(['error' => 'E-way bill file not found']);
             return;
@@ -246,7 +265,7 @@ class DispatchController
         try {
             $dispatch = $this->dispatchService->getDispatchById($id);
             
-            if (!$dispatch) {
+            if (!$dispatch || !$this->dispatchBelongsToActiveCompany($dispatch)) {
                 http_response_code(404);
                 echo json_encode(['error' => 'Dispatch not found']);
                 return;
@@ -290,6 +309,12 @@ class DispatchController
         }
         
         try {
+            $existing = $this->dispatchService->getDispatchById($id);
+            if (!$existing || !$this->dispatchBelongsToActiveCompany($existing)) {
+                http_response_code(404);
+                echo json_encode(['error' => 'Dispatch not found']);
+                return;
+            }
             $updateData = [];
             
             // Only update provided fields
@@ -367,6 +392,12 @@ class DispatchController
         }
         
         try {
+            $existing = $this->dispatchService->getDispatchById($id);
+            if (!$existing || !$this->dispatchBelongsToActiveCompany($existing)) {
+                http_response_code(404);
+                echo json_encode(['error' => 'Dispatch not found']);
+                return;
+            }
             $success = $this->dispatchService->deleteDispatch($id);
             
             if ($success) {
@@ -443,7 +474,7 @@ class DispatchController
         }
 
         $dispatch = $this->dispatchService->getDispatchById($id);
-        if (!$dispatch) {
+        if (!$dispatch || !$this->dispatchBelongsToActiveCompany($dispatch)) {
             http_response_code(404);
             echo json_encode(['error' => 'Dispatch not found']);
             return;
@@ -491,6 +522,12 @@ class DispatchController
         }
 
         try {
+            $existing = $this->dispatchService->getDispatchById($id);
+            if (!$existing || !$this->dispatchBelongsToActiveCompany($existing)) {
+                http_response_code(404);
+                echo json_encode(['error' => 'Dispatch not found']);
+                return;
+            }
             $result = $this->dispatchTransferService->handleRejection($id, $input, (int)$user['id'], $invoiceFile);
             echo json_encode([
                 'success' => true,
@@ -557,6 +594,20 @@ class DispatchController
         }
 
         return true;
+    }
+
+    private function dispatchBelongsToActiveCompany(\App\Models\Dispatch $dispatch): bool
+    {
+        $order = $this->orderRepository->findById((int)$dispatch->orderId);
+
+        return $order !== null && $this->orderBelongsToActiveCompany($order);
+    }
+
+    private function orderBelongsToActiveCompany(\App\Models\Order $order): bool
+    {
+        $activeCompanyId = CompanyContext::getActiveCompanyId();
+
+        return $activeCompanyId === null || (int)$order->companyId === $activeCompanyId;
     }
 }
 

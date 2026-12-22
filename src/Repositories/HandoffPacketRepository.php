@@ -42,7 +42,7 @@ class HandoffPacketRepository
         if (!TableSchema::hasTable('handoff_packets')) {
             return null;
         }
-        $dealJoin = TableSchema::leftJoinOrStub('crm_deals', 'd', 'd.id = p.deal_id', ['id', 'title', 'party_id']);
+        $dealJoin = TableSchema::leftJoinOrStub('crm_deals', 'd', 'd.id = p.deal_id', ['id', 'title', 'party_id', 'company_id']);
         $creatorJoin = TableSchema::leftJoinIfColumn(
             'handoff_packets',
             'created_by_user_id',
@@ -60,14 +60,16 @@ class HandoffPacketRepository
         $row = $this->database->fetch(
             "SELECT p.*,
                     d.title AS deal_title,
-                    party.name AS party_name,
+                    COALESCE(party.name, order_party.name) AS party_name,
                     o.order_no,
+                    COALESCE(o.company_id, d.company_id) AS company_id,
                     creator.name AS created_by_name,
                     acker.name AS acknowledged_by_name
              FROM handoff_packets p
              {$dealJoin}
              LEFT JOIN parties party ON party.id = d.party_id
              LEFT JOIN orders o ON o.id = p.order_id
+             LEFT JOIN parties order_party ON order_party.id = o.party_id
              {$creatorJoin}
              {$ackerJoin}
              WHERE p.id = ?",
@@ -108,7 +110,7 @@ class HandoffPacketRepository
         if (!TableSchema::hasTable('handoff_packets')) {
             return [];
         }
-        $dealJoin = TableSchema::leftJoinOrStub('crm_deals', 'd', 'd.id = p.deal_id', ['id', 'title', 'party_id']);
+        $dealJoin = TableSchema::leftJoinOrStub('crm_deals', 'd', 'd.id = p.deal_id', ['id', 'title', 'party_id', 'company_id']);
         $creatorJoin = TableSchema::leftJoinIfColumn(
             'handoff_packets',
             'created_by_user_id',
@@ -126,6 +128,7 @@ class HandoffPacketRepository
         $sql = "SELECT p.*,
                        d.title AS deal_title,
                        COALESCE(deal_party.name, order_party.name) AS party_name,
+                       COALESCE(o.company_id, d.company_id) AS company_id,
                        o.order_no,
                        creator.name AS created_by_name,
                        acker.name AS acknowledged_by_name
@@ -153,6 +156,10 @@ class HandoffPacketRepository
         }
         if (!empty($filters['current_only']) && TableSchema::hasColumn('handoff_packets', 'superseded_by_packet_id')) {
             $sql .= " AND p.superseded_by_packet_id IS NULL";
+        }
+        if (!empty($filters['company_id'])) {
+            $sql .= " AND (COALESCE(o.company_id, d.company_id) IS NULL OR COALESCE(o.company_id, d.company_id) = ?)";
+            $params[] = (int)$filters['company_id'];
         }
         if (!empty($filters['pending_ack'])) {
             if (TableSchema::hasColumn('handoff_packets', 'acknowledged_at')) {

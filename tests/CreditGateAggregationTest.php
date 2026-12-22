@@ -21,6 +21,7 @@ class CreditGateAggregationTest extends CreditGateTestCase
         self::assertSame('2026-08-19 09:05:00', $evaluation['ledger_as_of']);
         self::assertSame($companyB, (int)$evaluation['lagging_entity']['company_id']);
         self::assertCount(2, $evaluation['outstanding_breakdown']);
+        self::assertEquals(100.00, $this->gate->outstandingByParty()[$partyId] ?? 0);
     }
 
     public function testMissingEntityWarnsAndDoesNotBlockEvaluation(): void

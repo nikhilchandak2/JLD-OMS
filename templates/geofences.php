@@ -1,3 +1,4 @@
+<?php include __DIR__ . '/partials/fleet-nav.php'; ?>
 <!-- Page Header -->
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start">
@@ -5,7 +6,7 @@
             <h1 class="page-title">
                 <i class="bi bi-geo-fill me-2"></i>Geofences
             </h1>
-            <p class="page-subtitle">Manage pit and stockpile geofences</p>
+            <p class="page-subtitle">Pit and stockpile areas used to start and finish trips.</p>
         </div>
         <button class="btn btn-primary" onclick="showAddGeofenceModal()">
             <i class="bi bi-plus-circle me-1"></i> Add Geofence
@@ -598,7 +599,7 @@ document.getElementById('shapeType').addEventListener('change', function() {
 function loadGeofences() {
     document.getElementById('loading').style.display = 'flex';
     
-    fetch('/api/geofences')
+    fetch('/api/geofences?include_inactive=1')
         .then(r => r.json())
         .then(data => {
             document.getElementById('loading').style.display = 'none';
@@ -647,9 +648,11 @@ function renderGeofences() {
                 <button class="btn btn-sm btn-outline-primary" onclick="editGeofence(${g.id})">
                     <i class="bi bi-pencil"></i>
                 </button>
+                <?php if (($user['role'] ?? '') === 'admin'): ?>
                 <button class="btn btn-sm btn-outline-danger" onclick="deleteGeofence(${g.id})">
                     <i class="bi bi-trash"></i>
                 </button>
+                <?php endif; ?>
             </td>
         `;
         tbody.appendChild(row);

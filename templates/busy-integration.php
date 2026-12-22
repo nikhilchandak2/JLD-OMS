@@ -1,25 +1,24 @@
+<?php include __DIR__ . '/partials/admin-nav.php'; ?>
 <div class="container-fluid">
 <div id="error-container" class="error-message"></div>
-<div id="success-container" class="error-message"></div>
-    <!-- Page Header -->
-    <div class="d-sm-flex align-items-center justify-content-between mb-4">
-        <h1 class="h3 mb-0 text-gray-800">
-            <i class="bi bi-link-45deg"></i> Busy Software Integration
-        </h1>
-        <div>
-            <button type="button" class="btn btn-primary" onclick="syncInvoices()">
-                <i class="bi bi-arrow-repeat"></i> Manual Sync
-            </button>
-            <button type="button" class="btn btn-info" onclick="refreshStatus()">
-                <i class="bi bi-arrow-clockwise"></i> Refresh Status
-            </button>
+<div id="success-container" class="success-message"></div>
+    <div class="page-header">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+            <div>
+                <h1 class="page-title"><i class="bi bi-link-45deg me-2"></i>Busy integration</h1>
+                <p class="page-subtitle mb-0">Daily ledger and dispatch files are uploaded on Data feeds. This page keeps the old Busy status, logs, and invoice tools.</p>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-primary" onclick="refreshStatus()">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh status
+                </button>
+            </div>
         </div>
     </div>
 
-    <div class="alert alert-danger">
-        <strong>Webhook is inert.</strong> Ledger and dispatch ingestion is manual daily batch only (B1).
-        Do not configure Busy to push live data here. Use <a href="/data-feeds" class="alert-link">Data feeds</a>.
-        POST /api/busy/webhook returns 410 and does not write <code>busy_webhook_logs</code>.
+    <div class="alert alert-warning">
+        Busy cannot push live ledger or dispatch data here. Upload the daily files on <a href="/data-feeds" class="alert-link">Data feeds</a>.
+        The old webhook address is kept for reference and does not save incoming Busy posts.
     </div>
 
     <!-- Integration Status Card -->
@@ -80,7 +79,7 @@
                                 <i class="bi bi-clipboard"></i> Copy
                             </button>
                         </div>
-                        <small class="form-text text-muted">Historical URL only. The endpoint is inert and must not be wired as a live ledger path.</small>
+                        <small class="form-text text-muted">This address is historical. Do not point Busy at it for daily ledger or dispatch uploads.</small>
                     </div>
                     
                     <div class="mb-3">
@@ -88,7 +87,7 @@
                         <p class="text-muted mb-1">Send API key in header: <code>X-API-KEY: your-api-key</code></p>
                         <div class="alert alert-warning">
                             <i class="bi bi-exclamation-triangle"></i>
-                            <strong>Security Note:</strong> Make sure to configure the API key in your environment variables for production use.
+                            <strong>API key:</strong> The Busy key stays in the server settings. Do not paste it into this page.
                         </div>
                     </div>
                 </div>
@@ -122,47 +121,10 @@
         </div>
     </div>
 
-    <!-- Manual Sync Card -->
-    <div class="row">
-        <div class="col-xl-12">
-            <div class="card shadow mb-4">
-                <div class="card-header py-3">
-                    <h6 class="m-0 font-weight-bold text-primary">Manual Invoice Sync</h6>
-                </div>
-                <div class="card-body">
-                    <form id="syncForm">
-                        <div class="row">
-                            <div class="col-md-4">
-                                <div class="mb-3">
-                                    <label for="startDate" class="form-label">Start Date</label>
-                                    <input type="date" class="form-control" id="startDate" name="start_date">
-                                </div>
-                            </div>
-                            <div class="col-md-4">
-                                <div class="mb-3">
-                                    <label for="endDate" class="form-label">End Date</label>
-                                    <input type="date" class="form-control" id="endDate" name="end_date">
-                                </div>
-                            </div>
-                            <div class="col-md-4">
-                                <div class="mb-3">
-                                    <label for="partyName" class="form-label">Party Name (Optional)</label>
-                                    <input type="text" class="form-control" id="partyName" name="party_name" placeholder="Filter by party name">
-                                </div>
-                            </div>
-                        </div>
-                        <button type="submit" class="btn btn-primary">
-                            <i class="bi bi-download"></i> Sync Invoices
-                        </button>
-                    </form>
-                    
-                    <div id="syncResults" class="mt-4" style="display: none;">
-                        <h6>Sync Results:</h6>
-                        <div id="syncResultsContent"></div>
-                    </div>
-                </div>
-            </div>
-        </div>
+    <div class="alert alert-info">
+        Busy invoices are not pulled by a date-range sync. Upload the Busy CSV or PDF on
+        <a href="/dispatch">Dispatch</a>, or upload the daily dispatch file on
+        <a href="/data-feeds">Data feeds</a>.
     </div>
 
     <!-- Recent Webhook Logs -->
@@ -286,73 +248,6 @@ function renderWebhookLogs(logs) {
     }).join('');
 }
 
-async function syncInvoices() {
-    const form = document.getElementById('syncForm');
-    const formData = new FormData(form);
-    
-    const syncData = {
-        start_date: formData.get('start_date'),
-        end_date: formData.get('end_date'),
-        party_name: formData.get('party_name')
-    };
-    
-    try {
-        showAlert('Syncing invoices...', 'info');
-        
-        const response = await apiCall('/api/busy/sync', {
-            method: 'POST',
-            body: JSON.stringify(syncData)
-        });
-        
-        const results = response.data;
-        displaySyncResults(results);
-        
-        showAlert(`Sync completed: ${results.successful} successful, ${results.failed} failed`, 'success');
-        
-    } catch (error) {
-        console.error('Sync failed:', error);
-        showAlert('Sync failed: ' + error.message, 'danger');
-    }
-}
-
-function displaySyncResults(results) {
-    const container = document.getElementById('syncResults');
-    const content = document.getElementById('syncResultsContent');
-    
-    let html = `
-        <div class="alert alert-info">
-            <strong>Summary:</strong> ${results.processed} invoices processed, 
-            ${results.successful} successful, ${results.failed} failed
-        </div>
-    `;
-    
-    if (results.details && results.details.length > 0) {
-        html += '<div class="table-responsive"><table class="table table-sm">';
-        html += '<thead><tr><th>Invoice No</th><th>Status</th><th>Details</th></tr></thead><tbody>';
-        
-        results.details.forEach(detail => {
-            const statusClass = detail.status === 'success' ? 'success' : 'danger';
-            const statusText = detail.status === 'success' ? 'Success' : 'Error';
-            const details = detail.status === 'success' ? 
-                `Order: ${detail.order_no || detail.result?.order_no || 'N/A'} (${detail.action || detail.result?.action || 'ok'})` : 
-                (detail.error || detail.message);
-                
-            html += `
-                <tr>
-                    <td>${detail.invoice_no}</td>
-                    <td><span class="badge badge-${statusClass}">${statusText}</span></td>
-                    <td>${details}</td>
-                </tr>
-            `;
-        });
-        
-        html += '</tbody></table></div>';
-    }
-    
-    content.innerHTML = html;
-    container.style.display = 'block';
-}
-
 function copyWebhookUrl() {
     const webhookUrl = document.getElementById('webhookUrl');
     webhookUrl.select();
@@ -365,12 +260,6 @@ function refreshStatus() {
     loadWebhookLogs();
     showAlert('Status refreshed', 'success');
 }
-
-// Handle sync form submission
-document.getElementById('syncForm').addEventListener('submit', function(e) {
-    e.preventDefault();
-    syncInvoices();
-});
 </script>
 
 

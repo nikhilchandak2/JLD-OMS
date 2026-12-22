@@ -50,9 +50,10 @@ class PayrollRunServiceTest extends DatabaseTestCase
         $this->assertGreaterThan(0, (float)$run['lines'][0]['pf_employee']);
         $this->assertGreaterThan(0, (float)$run['lines'][0]['net_pay']);
 
-        $processed = $runs->processRun((int)$run['id'], [
-            ['employee_id' => (int)$employee['id'], 'overtime_hours' => 4, 'lop_days' => 0],
-        ], $accounts);
+        (new \App\Services\PayrollAttendanceService())->save($accounts, 2026, 10, [
+            ['employee_id' => (int)$employee['id'], 'days_present' => 31, 'overtime_hours' => 4],
+        ], $companyId);
+        $processed = $runs->processRun((int)$run['id'], [], $accounts);
 
         $this->assertSame('processed', $processed['status']);
         $this->assertCount(1, $processed['lines']);
@@ -68,6 +69,24 @@ class PayrollRunServiceTest extends DatabaseTestCase
         $this->expectException(PayrollException::class);
         $this->expectExceptionMessage('locked');
         $runs->processRun((int)$run['id'], [], $accounts);
+    }
+
+    public function testDashboardShowsEstablishmentWithoutASeparateSetupVisit(): void
+    {
+        $companyId = $this->createCompany();
+        CompanyContext::setActiveCompanyId($companyId);
+        $accounts = ['id' => 1, 'role' => 'accounts'];
+
+        $dashboard = (new PayrollService())->dashboard($accounts, $companyId);
+
+        $this->assertIsArray($dashboard['establishment']);
+        $this->assertSame($companyId, (int)$dashboard['establishment']['company_id']);
+        $this->assertSame(0, (int)$dashboard['headcount']);
+        $saved = $this->database->fetch(
+            'SELECT id FROM payroll_establishments WHERE company_id = ?',
+            [$companyId]
+        );
+        $this->assertNull($saved);
     }
 
     public function testCreateRunRequiresEmployeesWithSalary(): void

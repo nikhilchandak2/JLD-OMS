@@ -1,11 +1,12 @@
+<?php include __DIR__ . '/partials/admin-nav.php'; ?>
 <!-- Page Header -->
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-box me-2"></i>Product Management
+                <i class="bi bi-box me-2"></i>Products
             </h1>
-            <p class="page-subtitle">Manage product catalog and HSN codes</p>
+            <p class="page-subtitle">Product names and HSN codes used on orders and invoices.</p>
         </div>
         <div class="d-flex gap-2">
             <?php if (!empty($is_admin)): ?>
@@ -56,9 +57,9 @@
                     <input type="hidden" id="productId" name="id">
 
                     <div class="mb-3">
-                        <label for="productCode" class="form-label">Product Code *</label>
+                        <label for="productCode" class="form-label" id="productCodeLabel">Product Code *</label>
                         <input type="text" class="form-control" id="productCode" name="code" required maxlength="50">
-                        <div class="form-text">Usually same as product name (max 50 characters)</div>
+                        <div class="form-text">Usually same as product name (max 50 characters). Existing products can keep a blank code.</div>
                     </div>
 
                     <div class="mb-3">
@@ -142,18 +143,24 @@ function openProductModal(productId = null) {
     const title = document.getElementById('productModalTitle');
     form.reset();
 
+    const codeInput = document.getElementById('productCode');
+    const codeLabel = document.getElementById('productCodeLabel');
     if (productId) {
         title.textContent = 'Edit Product';
+        codeInput.required = false;
+        codeLabel.textContent = 'Product Code';
         const product = products.find(p => p.id === productId);
         if (product) {
             document.getElementById('productId').value = product.id;
-            document.getElementById('productCode').value = product.code;
+            codeInput.value = product.code || '';
             document.getElementById('productName').value = product.name;
             document.getElementById('hsnCode').value = product.hsn_code || '';
             document.getElementById('isActive').checked = product.is_active;
         }
     } else {
         title.textContent = 'Add New Product';
+        codeInput.required = true;
+        codeLabel.textContent = 'Product Code *';
         document.getElementById('isActive').checked = true;
     }
 }

@@ -143,6 +143,10 @@ class DataFeedController
             $group = !isset($_GET['group']) || $_GET['group'] === '1' || $_GET['group'] === 'true';
             $companyId = isset($_GET['company_id']) && $_GET['company_id'] !== '' ? (int)$_GET['company_id'] : null;
 
+            header('Cache-Control: private, no-store');
+            if ($group && $companyId === null && ($_GET['both'] ?? '') === '1') {
+                return ['data' => $this->freshness->groupBanners()];
+            }
             return ['data' => $this->freshness->bannerPayload($feedKey, $companyId, $group)];
         });
     }

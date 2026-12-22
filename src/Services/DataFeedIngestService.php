@@ -312,7 +312,8 @@ class DataFeedIngestService
                 'as_of' => $asOf,
                 'error_summary' => null,
             ]);
-            $this->audit->log($actor['id'] ?? null, 'data_feed_runs', $runId, 'promote', ['status' => $run['status']], [
+            $this->audit->log($actor['id'] ?? null, 'data_feed_runs', $runId, 'UPDATE', ['status' => $run['status']], [
+                'operation' => 'promote',
                 'status' => 'completed',
                 'rows' => $inserted,
                 'as_of' => $asOf,
@@ -380,15 +381,14 @@ class DataFeedIngestService
             $latest[$run['feed_key'] . ':' . $run['company_id']] = $run;
         }
 
-        $freshness = new DataFreshnessService();
+        $states = (new DataFreshnessService())->statesForFeeds($feeds);
         $items = [];
         foreach ($feeds as $feed) {
             $key = $feed['feed_key'] . ':' . $feed['company_id'];
-            $asOf = $freshness->asOf($feed['feed_key'], (int)$feed['company_id']);
             $items[] = [
                 'feed' => $feed,
                 'latest_run' => $latest[$key] ?? null,
-                'freshness' => $asOf,
+                'freshness' => $states[$feed['feed_key']][(int)$feed['company_id']],
             ];
         }
 

@@ -1,11 +1,16 @@
 <!-- Deal detail — one stage control, and the reason it is disabled is always on screen -->
 <?php $dealId = (int)($deal_id ?? 0); ?>
+<?php $dealRole = $user['role'] ?? ''; ?>
+<?php $canMoveDeal = in_array($dealRole, ['admin', 'crm', 'sales', 'entry'], true); ?>
+<?php $canTerminateDeal = in_array($dealRole, ['admin', 'crm', 'sales'], true); ?>
+<?php $canReopenDeal = in_array($dealRole, ['admin', 'crm'], true); ?>
+<?php include __DIR__ . '/../partials/crm-nav.php'; ?>
 <div class="page-header mb-3">
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-1">
-            <li class="breadcrumb-item"><a href="/crm">CRM</a></li>
+            <li class="breadcrumb-item"><a href="<?= htmlspecialchars($crmHome) ?>">CRM</a></li>
             <li class="breadcrumb-item"><a href="/crm/deals">Deals</a></li>
-            <li class="breadcrumb-item active">Deal #<?= $dealId ?></li>
+            <li class="breadcrumb-item active" id="dealBreadcrumb">Deal</li>
         </ol>
     </nav>
     <h1 class="page-title mb-0" id="dealTitle">Loading…</h1>
@@ -32,21 +37,22 @@
 
                 <div id="criteriaBlock"></div>
 
+                <?php if ($canMoveDeal): ?>
                 <div class="d-grid gap-2 mt-3">
                     <button class="btn btn-success btn-lg py-3" id="btnAdvance" disabled>Move forward</button>
                 </div>
+                <?php endif; ?>
                 <div class="d-flex flex-wrap gap-2 mt-2">
+                    <?php if ($canMoveDeal): ?>
                     <button class="btn btn-outline-secondary btn-sm" id="btnMoveBack">Move back a stage</button>
+                    <?php endif; ?>
+                    <?php if ($canTerminateDeal): ?>
                     <button class="btn btn-outline-danger btn-sm" id="btnClose">Mark lost / dropped</button>
+                    <?php endif; ?>
+                    <?php if ($canReopenDeal): ?>
                     <button class="btn btn-outline-primary btn-sm d-none" id="btnReopen">Reopen deal</button>
+                    <?php endif; ?>
                 </div>
-            </div>
-        </div>
-
-        <div class="card mb-3">
-            <div class="card-header">Sales → Dispatch packet</div>
-            <div class="card-body" id="dealHandoffRoot">
-                <p class="text-muted small mb-0">Loading…</p>
             </div>
         </div>
 
@@ -98,10 +104,14 @@ let dealState = null;
 
 document.addEventListener('DOMContentLoaded', function () {
     loadDeal();
-    document.getElementById('btnAdvance').addEventListener('click', advanceDeal);
-    document.getElementById('btnMoveBack').addEventListener('click', moveBackDeal);
-    document.getElementById('btnClose').addEventListener('click', closeDeal);
-    document.getElementById('btnReopen').addEventListener('click', reopenDeal);
+    const advanceBtn = document.getElementById('btnAdvance');
+    if (advanceBtn) advanceBtn.addEventListener('click', advanceDeal);
+    const moveBackBtn = document.getElementById('btnMoveBack');
+    if (moveBackBtn) moveBackBtn.addEventListener('click', moveBackDeal);
+    const closeBtn = document.getElementById('btnClose');
+    if (closeBtn) closeBtn.addEventListener('click', closeDeal);
+    const reopenBtn = document.getElementById('btnReopen');
+    if (reopenBtn) reopenBtn.addEventListener('click', reopenDeal);
     document.getElementById('btnRaiseFlag').addEventListener('click', raiseFlag);
 });
 
@@ -158,6 +168,8 @@ function render() {
 
     document.getElementById('dealTitle').textContent = d.title || ('Deal #' + d.id);
     document.getElementById('dealSubtitle').textContent = d.party_name + ' · enquiry ' + (d.inquiry_date || '—');
+    const crumb = document.getElementById('dealBreadcrumb');
+    if (crumb) crumb.textContent = d.title || d.party_name || 'Deal';
     document.getElementById('stageLabel').textContent = d.stage + '. ' + d.stage_label;
     document.getElementById('statusBadge').innerHTML = d.status === 'active'
         ? '<span class="badge bg-success">Active</span>'
@@ -173,7 +185,6 @@ function render() {
     renderFlags(d);
     renderHistory(d);
     if (window.AccountContext) AccountContext.mountDeal(d);
-    if (window.HandoffUI) HandoffUI.mountDeal(d);
 }
 
 function renderCriteria(criteria) {
@@ -190,7 +201,8 @@ function renderCriteria(criteria) {
             '<label class="form-label small mb-1" for="crit_' + escapeHtml(c.field_key) + '">' + tick + escapeHtml(c.label) + required + '</label>' +
             '<input type="text" class="form-control" id="crit_' + escapeHtml(c.field_key) + '" ' +
             'data-field-key="' + escapeHtml(c.field_key) + '" value="' + escapeHtml(c.value || '') + '" ' +
-            'placeholder="' + escapeHtml(c.help_text || '') + '">' +
+            'placeholder="' + escapeHtml(c.help_text || '') + '"' +
+            (<?= $canMoveDeal ? 'true' : 'false' ?> ? '' : ' readonly') + '>' +
             '</div>';
     }).join('');
 
@@ -201,7 +213,9 @@ function renderCriteria(criteria) {
         : '';
 
     document.getElementById('criteriaBlock').innerHTML = blocker + rows +
-        '<button class="btn btn-outline-secondary btn-sm" id="btnSaveCriteria">Save stage details</button>';
+        (<?= $canMoveDeal ? 'true' : 'false' ?>
+            ? '<button class="btn btn-outline-secondary btn-sm" id="btnSaveCriteria">Save stage details</button>'
+            : '');
 
     const saveBtn = document.getElementById('btnSaveCriteria');
     if (saveBtn) saveBtn.addEventListener('click', saveCriteria);
@@ -210,12 +224,15 @@ function renderCriteria(criteria) {
 function renderStageButtons(criteria) {
     const d = dealState;
     const advance = document.getElementById('btnAdvance');
+    const moveBack = document.getElementById('btnMoveBack');
     const terminal = d.status !== 'active';
 
-    document.getElementById('btnReopen').classList.toggle('d-none', !terminal);
-    document.getElementById('btnMoveBack').classList.toggle('d-none', terminal || d.stage <= 1);
-    document.getElementById('btnClose').classList.toggle('d-none', terminal);
-
+    const reopen = document.getElementById('btnReopen');
+    if (reopen) reopen.classList.toggle('d-none', !terminal);
+    if (moveBack) moveBack.classList.toggle('d-none', terminal || d.stage <= 1);
+    const close = document.getElementById('btnClose');
+    if (close) close.classList.toggle('d-none', terminal);
+    if (!advance) return;
     if (terminal) {
         advance.classList.add('d-none');
         return;
@@ -226,6 +243,9 @@ function renderStageButtons(criteria) {
         advance.textContent = 'Move to ' + criteria.next_stage + '. ' + criteria.next_stage_label;
         advance.dataset.action = 'advance';
         advance.disabled = !criteria.can_advance;
+    } else if (<?= $canTerminateDeal ? 'false' : 'true' ?>) {
+        advance.classList.add('d-none');
+        return;
     } else {
         advance.textContent = 'Mark deal won';
         advance.dataset.action = 'win';

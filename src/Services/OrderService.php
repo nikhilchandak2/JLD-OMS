@@ -57,25 +57,12 @@ class OrderService
         $order = $this->orderRepository->findById($id);
         
         if ($order) {
+            // Keep the repository's active-only totals; history includes rejected and transferred loads.
             $order->dispatches = $this->dispatchRepository->findByOrderId($order->id);
             $order->creditNotes = $this->creditNoteRepository->findByOrderId($order->id);
-            $this->enrichOrderWeightTotals($order);
         }
         
         return $order;
-    }
-
-    private function enrichOrderWeightTotals(Order $order): void
-    {
-        $totalWeight = 0.0;
-        foreach ($order->dispatches as $dispatch) {
-            if ($dispatch->loadingWeightTons !== null && $dispatch->loadingWeightTons > 0) {
-                $totalWeight += $dispatch->loadingWeightTons;
-            }
-        }
-        $order->totalDispatchedWeight = round($totalWeight, 3);
-        $planned = (float)($order->orderWeightTons ?? 0);
-        $order->pendingWeightTons = max(0, round($planned - $totalWeight, 3));
     }
 
     public static function resolveOrderQuantities(array $data): array
@@ -173,6 +160,7 @@ class OrderService
             $order->totalDeliveries = isset($data['total_deliveries']) ? (int)$data['total_deliveries'] : null;
         }
         $order->createdBy = $data['created_by'];
+        $order->dealId = !empty($data['deal_id']) ? (int)$data['deal_id'] : null;
         $order->status = 'pending';
         
         try {

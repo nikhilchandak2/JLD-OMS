@@ -49,14 +49,15 @@ class CrmReceivableController
         }
         try {
             $entries = $this->receivableRepo->findByParty($id);
-            $outstanding = $this->receivableRepo->getOutstandingForParty($id);
+            $group = (new \App\Services\CreditGateService())->groupOutstanding($id);
             $party = $this->partyRepo->findById($id);
             echo json_encode([
                 'success' => true,
                 'data' => [
                     'entries' => array_map(fn($e) => $e->toArray(), $entries),
-                    'outstanding' => $outstanding,
+                    'outstanding' => $group['outstanding'],
                     'credit_limit' => $party->creditLimit,
+                    'ledger_live' => $this->ledgerIsLive($group),
                 ],
             ]);
         } catch (\Exception $e) {
@@ -95,6 +96,11 @@ class CrmReceivableController
             return;
         }
 
+        if ($this->ledgerIsLive((new \App\Services\CreditGateService())->groupOutstanding($partyId))) {
+            http_response_code(409);
+            echo json_encode(['error' => 'Outstanding now comes from the uploaded ledger. Add invoice or payment lines on Data feeds.']);
+            return;
+        }
         $entryDate = !empty($input['entry_date']) ? (string)$input['entry_date'] : date('Y-m-d');
         if (!$this->isValidDate($entryDate)) {
             http_response_code(400);
@@ -130,7 +136,7 @@ class CrmReceivableController
                 'success' => true,
                 'message' => 'Entry added',
                 'data' => $created->toArray(),
-                'outstanding' => $this->receivableRepo->getOutstandingForParty($partyId),
+                'outstanding' => (new \App\Services\CreditGateService())->groupOutstanding($partyId)['outstanding'],
             ]);
         } catch (\Exception $e) {
             $this->respondServerError('Failed to add receivable entry', $e);
@@ -153,9 +159,14 @@ class CrmReceivableController
             echo json_encode(['error' => 'Entry not found']);
             return;
         }
+        if ($this->ledgerIsLive((new \App\Services\CreditGateService())->groupOutstanding($entry->partyId))) {
+            http_response_code(409);
+            echo json_encode(['error' => 'Outstanding now comes from the uploaded ledger. Change balances by uploading a new ledger file.']);
+            return;
+        }
         try {
             $this->receivableRepo->delete($eid);
-            echo json_encode(['success' => true, 'message' => 'Entry deleted', 'outstanding' => $this->receivableRepo->getOutstandingForParty($entry->partyId)]);
+            echo json_encode(['success' => true, 'message' => 'Entry deleted', 'outstanding' => (new \App\Services\CreditGateService())->groupOutstanding($entry->partyId)['outstanding']]);
         } catch (\Exception $e) {
             $this->respondServerError('Failed to delete receivable entry', $e);
         }
@@ -167,20 +178,11 @@ class CrmReceivableController
         header('Content-Type: application/json');
         if (!$this->requireCrmAccess()) return;
         try {
-            $pdo = (new \App\Core\Database())->getConnection();
-            $byParty = [];
-            if (\App\Support\TableSchema::hasTable('crm_receivable_entries')) {
-                $sql = "SELECT party_id, SUM(CASE WHEN entry_type = 'invoice' THEN amount WHEN entry_type = 'payment' THEN -amount WHEN entry_type = 'adjustment' THEN amount ELSE 0 END) AS outstanding
-                        FROM crm_receivable_entries GROUP BY party_id HAVING outstanding > 0";
-                $stmt = $pdo->query($sql);
-                while ($row = $stmt->fetch(\PDO::FETCH_ASSOC)) {
-                    $byParty[(int)$row['party_id']] = (float)$row['outstanding'];
-                }
-            }
+            $outstandingByParty = (new \App\Services\CreditGateService())->outstandingByParty();
             $parties = $this->partyRepo->findAll();
             $list = [];
             foreach ($parties as $p) {
-                $out = $byParty[$p->id] ?? 0;
+                $out = (float)($outstandingByParty[(int)$p->id] ?? 0);
                 if ($out <= 0) continue;
                 $list[] = [
                     'party_id' => $p->id,
@@ -209,6 +211,12 @@ class CrmReceivableController
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             http_response_code(405);
             echo json_encode(['error' => 'Method not allowed']);
+            return;
+        }
+
+        if ($this->anyLedgerIsLive()) {
+            http_response_code(409);
+            echo json_encode(['error' => 'Outstanding now comes from the uploaded ledger. Import receivables on Data feeds.']);
             return;
         }
 
@@ -269,6 +277,28 @@ class CrmReceivableController
     private function isValidDate(string $date): bool
     {
         return \App\Support\IndianDate::isValid($date);
+    }
+
+    /** @param array<string,mixed> $group */
+    private function ledgerIsLive(array $group): bool
+    {
+        foreach ($group['breakdown'] ?? [] as $row) {
+            if (($row['source'] ?? '') === 'ledger_feed') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function anyLedgerIsLive(): bool
+    {
+        $parties = $this->partyRepo->findAll();
+        if ($parties === []) {
+            return false;
+        }
+
+        return $this->ledgerIsLive((new \App\Services\CreditGateService())->groupOutstanding((int)$parties[0]->id));
     }
 
     private function respondServerError(string $message, \Throwable $e): void

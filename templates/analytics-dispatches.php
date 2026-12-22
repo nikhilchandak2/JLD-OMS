@@ -1,14 +1,15 @@
-<!-- Page Header -->
+<?php include __DIR__ . '/partials/reports-nav.php'; ?>
+<?php include __DIR__ . '/partials/reports-dates.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start">
         <div>
             <h1 class="page-title">
-                <i class="bi bi-truck me-2"></i>Dispatches Analytics
+                <i class="bi bi-truck me-2"></i>Dispatches analytics
             </h1>
-            <p class="page-subtitle">Detailed analysis of all dispatches in the system</p>
+            <p class="page-subtitle">Dispatches for the company selected in the header.</p>
         </div>
-        <a href="/dashboard" class="btn btn-outline-primary">
-            <i class="bi bi-arrow-left me-1"></i> Back to Dashboard
+        <a href="/orders/analytics" class="btn btn-outline-primary">
+            <i class="bi bi-bar-chart me-1"></i> Orders &amp; dispatches
         </a>
     </div>
 </div>
@@ -33,21 +34,15 @@
     </div>
     <div class="card-body">
         <div class="row g-3">
-            <div class="col-md-3">
+            <div class="col-md-4">
                 <label for="filterStartDate" class="form-label">Start Date</label>
-                <input type="date" class="form-control" id="filterStartDate" value="<?= date('Y-m-d', strtotime('-30 days')) ?>">
+                <input type="date" class="form-control" id="filterStartDate" value="<?= htmlspecialchars($omsStart30) ?>">
             </div>
-            <div class="col-md-3">
+            <div class="col-md-4">
                 <label for="filterEndDate" class="form-label">End Date</label>
-                <input type="date" class="form-control" id="filterEndDate" value="<?= date('Y-m-d') ?>">
+                <input type="date" class="form-control" id="filterEndDate" value="<?= htmlspecialchars($omsToday) ?>">
             </div>
-            <div class="col-md-3">
-                <label for="filterCompany" class="form-label">Company</label>
-                <select class="form-select" id="filterCompany">
-                    <option value="">All Companies</option>
-                </select>
-            </div>
-            <div class="col-md-3 d-flex align-items-end">
+            <div class="col-md-4 d-flex align-items-end">
                 <button class="btn btn-primary w-100" onclick="loadAnalytics()">
                     <i class="bi bi-search me-1"></i> Apply Filters
                 </button>
@@ -92,12 +87,10 @@
                     <tr>
                         <th>Dispatch Date</th>
                         <th>Order No.</th>
-                        <th>Company</th>
                         <th>Party</th>
-                        <th>Product</th>
                         <th class="text-end">Quantity</th>
                         <th>Vehicle No.</th>
-                        <th>Driver</th>
+                        <th>Dispatched by</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -128,17 +121,15 @@ async function loadAnalytics() {
     try {
         const startDate = document.getElementById('filterStartDate').value;
         const endDate = document.getElementById('filterEndDate').value;
-        const company = document.getElementById('filterCompany').value;
         
         // Build query parameters
         const params = new URLSearchParams({
             start_date: startDate,
             end_date: endDate,
+            status: 'active',
             limit: 50,
             offset: (currentPage - 1) * 50
         });
-        
-        if (company) params.append('company_id', company);
         
         // Load dispatches data
         const dispatchesResponse = await apiCall(`/api/dispatches?${params.toString()}`);
@@ -201,20 +192,18 @@ function updateDispatchesTable(dispatches) {
     const tbody = document.querySelector('#dispatchesTable tbody');
     
     if (dispatches.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted">No dispatches found</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">No dispatches found</td></tr>';
         return;
     }
     
     const rows = dispatches.map(dispatch => `
         <tr>
             <td>${formatDate(dispatch.dispatch_date)}</td>
-            <td><strong>${dispatch.order_no}</strong></td>
-            <td><span class="badge bg-primary">${dispatch.company_name}</span></td>
-            <td>${dispatch.party_name}</td>
-            <td>${dispatch.product_name}</td>
+            <td><strong>${escapeHtml(dispatch.order_no)}</strong></td>
+            <td>${escapeHtml(dispatch.party_name)}</td>
             <td class="text-end">${dispatch.dispatch_qty_trucks}</td>
-            <td>${dispatch.vehicle_no || '-'}</td>
-            <td>${dispatch.driver_name || '-'}</td>
+            <td>${escapeHtml(dispatch.vehicle_no || '-')}</td>
+            <td>${escapeHtml(dispatch.dispatched_by_name || '-')}</td>
             <td>
                 <a href="/orders/${dispatch.order_id}" class="btn btn-sm btn-outline-primary">
                     <i class="bi bi-eye"></i> View Order
@@ -321,27 +310,7 @@ function changePage(page) {
     loadAnalytics();
 }
 
-// Load companies for filter
-async function loadCompanies() {
-    try {
-        const response = await apiCall('/api/companies');
-        const select = document.getElementById('filterCompany');
-        
-        const options = response.data.map(company => 
-            `<option value="${company.id}">${company.name}</option>`
-        ).join('');
-        
-        select.innerHTML = '<option value="">All Companies</option>' + options;
-    } catch (error) {
-        console.error('Error loading companies:', error);
-    }
-}
-
-// Initialize page
-document.addEventListener('DOMContentLoaded', function() {
-    loadCompanies();
-    loadAnalytics();
-});
+document.addEventListener('DOMContentLoaded', loadAnalytics);
 </script>
 
 

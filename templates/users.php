@@ -1,12 +1,18 @@
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h1><i class="bi bi-people"></i> User Management</h1>
-    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#newUserModal">
-        <i class="bi bi-person-plus"></i> New User
-    </button>
+<?php include __DIR__ . '/partials/admin-nav.php'; ?>
+<div class="page-header">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+        <div>
+            <h1 class="page-title"><i class="bi bi-people me-2"></i>Users</h1>
+            <p class="page-subtitle mb-0">Create accounts and activate or deactivate access. Roles control which OMS screens a person can open.</p>
+        </div>
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#newUserModal">
+            <i class="bi bi-person-plus me-1"></i> New user
+        </button>
+    </div>
 </div>
 
 <div id="error-container" class="error-message"></div>
-<div id="success-container" class="error-message"></div>
+<div id="success-container" class="success-message"></div>
 
 <div id="loading" class="loading">
     <div class="spinner-border" role="status">
@@ -229,7 +235,7 @@ async function toggleUserStatus(userId, activate) {
 
 function editUser(userId) {
     // This would open an edit modal - for now just show a message
-    showError('Edit user functionality not implemented in this demo. Use the toggle status button to activate/deactivate users.');
+    showError('User details cannot be edited here. Activate or deactivate the account instead.');
 }
 
 // Load data on page load

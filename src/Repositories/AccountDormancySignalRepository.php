@@ -153,6 +153,17 @@ class AccountDormancySignalRepository
         return $this->database->fetchAll($sql, $params);
     }
 
+    public function latestComputedOn(): ?string
+    {
+        if (!TableSchema::hasTable('account_dormancy_signals')) {
+            return null;
+        }
+        $row = $this->database->fetch('SELECT MAX(computed_on) AS computed_on FROM account_dormancy_signals');
+        $day = $row['computed_on'] ?? null;
+
+        return $day === null || $day === '' ? null : (string)$day;
+    }
+
     public function latestForParty(int $partyId): ?array
     {
         if (!TableSchema::hasTable('account_dormancy_signals')) {
