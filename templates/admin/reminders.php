@@ -1,3 +1,8 @@
+<?php
+$reminderCompany = (string)($reminder_default_company ?? '');
+$activeCompanyName = (string)($active_company['name'] ?? '');
+$canRunReminders = $reminderCompany !== '';
+?>
 <?php include __DIR__ . '/../partials/accounts-nav.php'; ?>
 <div class="page-header">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
@@ -11,13 +16,14 @@
 
 <div id="error-container" class="alert alert-danger" style="display:none; white-space: pre-wrap;"></div>
 <div id="success-container" class="alert alert-success" style="display:none;"></div>
-
-<?php
-$reminderCompanies = $reminder_companies ?? [];
-$hasCompanyChoice = count($reminderCompanies) >= 2;
-$defaultCompany = (string)($reminder_default_company ?? '');
-$needsCompanyChoice = $hasCompanyChoice && $defaultCompany === '';
-?>
+<?php if (!$canRunReminders): ?>
+<div class="alert alert-warning">
+    Payment reminders use the header company switcher. Switch to JLD Minerals or Jaichand Lal Daga in the header<?= $activeCompanyName !== '' ? '. Reminders are not set up for ' . htmlspecialchars($activeCompanyName) : '' ?>.
+</div>
+<?php else: ?>
+<p class="mb-3">Reminders will use <strong><?= htmlspecialchars($activeCompanyName !== '' ? $activeCompanyName : 'the company selected in the header') ?></strong>, the same company as the header switcher.</p>
+<?php endif; ?>
+<input type="hidden" id="reminderCompany" value="<?= htmlspecialchars($reminderCompany) ?>">
 
 <div class="card mb-3" id="setupCard">
     <div class="card-header"><i class="bi bi-hdd-network me-2"></i>OMS reminder setup</div>
@@ -32,7 +38,7 @@ $needsCompanyChoice = $hasCompanyChoice && $defaultCompany === '';
         <p class="text-muted mb-3">Upload <strong>master_contacts.csv</strong> only when emails or mobile numbers change. OMS uses the saved contacts for that company.</p>
         <div class="mb-3">
             <label for="contactsFile" class="form-label">Contacts CSV</label>
-            <input type="file" class="form-control" id="contactsFile" accept=".csv,text/csv,text/plain">
+            <input type="file" class="form-control" id="contactsFile" accept=".csv,text/csv,text/plain" <?= $canRunReminders ? '' : 'disabled' ?>>
         </div>
         <button type="button" class="btn btn-outline-primary" id="btnUploadContacts" disabled>
             <i class="bi bi-upload me-1"></i> Save contacts
@@ -43,25 +49,10 @@ $needsCompanyChoice = $hasCompanyChoice && $defaultCompany === '';
 <div class="card">
     <div class="card-header"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Upload CSV and run reminders</div>
     <div class="card-body">
-        <?php if ($hasCompanyChoice): ?>
-        <div class="mb-3">
-            <label for="reminderCompany" class="form-label">Company</label>
-            <select class="form-select" id="reminderCompany">
-                <?php if ($needsCompanyChoice): ?>
-                <option value="">Choose the company this CSV belongs to</option>
-                <?php endif; ?>
-                <?php foreach ($reminderCompanies as $c): ?>
-                <option value="<?= htmlspecialchars($c['id']) ?>" <?= $defaultCompany === $c['id'] ? 'selected' : '' ?>><?= htmlspecialchars($c['label']) ?></option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-        <?php elseif (!empty($defaultCompany)): ?>
-        <input type="hidden" id="reminderCompany" value="<?= htmlspecialchars($defaultCompany) ?>">
-        <?php endif; ?>
         <p class="text-muted mb-3">Upload a <strong>Busy Bills Receivable export CSV</strong>. After you click Run reminders, OMS processes the file on the server.</p>
         <div class="mb-3">
             <label for="csvFile" class="form-label">Select CSV file</label>
-            <input type="file" class="form-control" id="csvFile" accept=".csv,text/csv,text/plain">
+            <input type="file" class="form-control" id="csvFile" accept=".csv,text/csv,text/plain" <?= $canRunReminders ? '' : 'disabled' ?>>
         </div>
         <div class="d-flex flex-wrap gap-2">
             <button type="button" class="btn btn-primary" id="btnRunWithCsv" disabled>
@@ -113,7 +104,7 @@ $needsCompanyChoice = $hasCompanyChoice && $defaultCompany === '';
 
     function getSelectedCompany() {
         const el = document.getElementById('reminderCompany');
-        return el ? (el.tagName === 'SELECT' ? el.value : el.getAttribute('value')) : '';
+        return el ? (el.value || el.getAttribute('value') || '') : '';
     }
 
     function showJob(job) {
@@ -174,7 +165,11 @@ $needsCompanyChoice = $hasCompanyChoice && $defaultCompany === '';
                 setupStatus.textContent = data.error || 'Could not check setup.';
                 return;
             }
-            const lines = (data.companies || []).map(function(c) {
+            const selected = getSelectedCompany();
+            const companies = (data.companies || []).filter(function(c) {
+                return selected && c.id === selected;
+            });
+            const lines = companies.map(function(c) {
                 const bits = [];
                 bits.push(c.script_found ? 'script ready' : 'script missing');
                 bits.push(c.config_found ? 'config ready' : 'config missing');
@@ -182,7 +177,7 @@ $needsCompanyChoice = $hasCompanyChoice && $defaultCompany === '';
                 bits.push(c.whatsapp_enabled === false ? 'WhatsApp OFF' : 'WhatsApp ON');
                 return '<div><strong>' + c.label + ':</strong> ' + bits.join(' · ') + '</div>';
             });
-            setupStatus.innerHTML = lines.join('') || 'No reminder companies configured.';
+            setupStatus.innerHTML = lines.join('') || (selected ? 'No reminder setup for this company.' : 'Switch to JLD Minerals or Jaichand Lal Daga in the header.');
         } catch (e) {
             setupStatus.textContent = 'Could not check setup.';
         }
@@ -191,7 +186,7 @@ $needsCompanyChoice = $hasCompanyChoice && $defaultCompany === '';
     btnUploadContacts.addEventListener('click', async function() {
         const company = getSelectedCompany();
         if (!company) {
-            errEl.textContent = 'Choose JLD Minerals or Jaichand Lal Daga.';
+            errEl.textContent = 'Switch to JLD Minerals or Jaichand Lal Daga in the header.';
             errEl.style.display = 'block';
             return;
         }
@@ -230,7 +225,7 @@ $needsCompanyChoice = $hasCompanyChoice && $defaultCompany === '';
         if (!csvInput.files || csvInput.files.length === 0) return;
         const company = getSelectedCompany();
         if (!company) {
-            errEl.textContent = 'Choose JLD Minerals or Jaichand Lal Daga for this reminder CSV.';
+            errEl.textContent = 'Switch to JLD Minerals or Jaichand Lal Daga in the header.';
             errEl.style.display = 'block';
             return;
         }

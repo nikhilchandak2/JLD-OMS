@@ -26,12 +26,9 @@ function render(template, role = 'accounts', uri) {
         $can_delete_parties = $user['role'] === 'admin';
         $can_open_crm = in_array($user['role'], ['entry', 'admin', 'crm', 'sales', 'marketing', 'technical'], true);
         $can_delete_tds = $user['role'] === 'admin';
-        $reminder_companies = [
-            ['id' => 'jld_minerals', 'label' => 'JLD Minerals Private Limited'],
-            ['id' => 'jaichand', 'label' => 'Jaichand Lal Daga'],
-        ];
-        $companies_list = [['id' => 7, 'name' => 'A & B']];
-        $active_company = ['id' => 7, 'name' => 'A & B'];
+        $reminder_default_company = 'jld_minerals';
+        $companies_list = [['id' => 7, 'name' => 'JLD Minerals Private Limited']];
+        $active_company = ['id' => 7, 'name' => 'JLD Minerals Private Limited'];
         $run_id = 3;
         $_SERVER['REQUEST_URI'] = $argv[3];
         include $argv[1];
@@ -64,11 +61,13 @@ test('accounts pages share local tabs and keep daily ledger upload obvious', () 
     assert.match(bills, /\/api\/crm\/receivables\/import/);
 
     const reminders = render('admin/reminders');
-    assert.match(reminders, /Upload CSV and send reminders/);
+    assert.match(reminders, /Upload CSV and run reminders/);
     assert.doesNotMatch(reminders, /REMINDERS_SCRIPT|\.env|PYTHON_PATH/);
-    assert.match(reminders, /id="btnRunReminders"[^>]*hidden/);
+    assert.match(reminders, /id="btnRunWithCsv"/);
     assert.match(reminders, /\/api\/reminders\/jobs/);
-    assert.match(reminders, /Choose the company this CSV belongs to/);
+    assert.match(reminders, /the same company as the header switcher/);
+    assert.doesNotMatch(reminders, /Choose the company this CSV belongs to/);
+    assert.doesNotMatch(reminders, /id="reminderCompany"[^>]*class="form-select"/);
 
     const tds = render('admin/tds');
     assert.match(tds, /href="\/admin\/tds" aria-current="page"/);

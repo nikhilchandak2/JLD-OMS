@@ -50,22 +50,14 @@ class RemindersController
             }
         }
 
-        $company = isset($_POST['company']) ? trim((string) $_POST['company']) : '';
-        if ($company === '' && (!isset($_FILES['csv']) || empty($_FILES['csv']['tmp_name']))) {
-            $raw = file_get_contents('php://input');
-            if ($raw !== false && $raw !== '') {
-                $json = json_decode($raw, true);
-                if (is_array($json) && isset($json['company'])) {
-                    $company = trim((string) $json['company']);
-                }
-            }
-        }
-        if ($company === '') {
-            $company = \App\Support\ReminderCompany::fromActiveCompany() ?? '';
-        }
+        \App\Support\CompanyContext::initializeForUser();
+        $company = \App\Support\ReminderCompany::fromActiveCompany() ?? '';
         if (!\App\Support\ReminderCompany::isValid($company)) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Choose JLD Minerals or Jaichand Lal Daga for this reminder CSV.']);
+            echo json_encode(['success' => false, 'error' => 'Switch to JLD Minerals or Jaichand Lal Daga in the header.']);
+            if ($csvPath && is_file($csvPath)) {
+                @unlink($csvPath);
+            }
             return;
         }
 

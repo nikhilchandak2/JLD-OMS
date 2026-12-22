@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Services\AuthService;
+use App\Support\CompanyContext;
 use App\Support\ReminderCompany;
 
 /**
@@ -36,13 +37,11 @@ class RemindersJobsController
             return;
         }
 
-        $company = isset($_POST['company']) ? trim((string) $_POST['company']) : '';
-        if ($company === '') {
-            $company = ReminderCompany::fromActiveCompany() ?? '';
-        }
+        CompanyContext::initializeForUser();
+        $company = ReminderCompany::fromActiveCompany() ?? '';
         if (!ReminderCompany::isValid($company)) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Choose JLD Minerals or Jaichand Lal Daga for this reminder CSV.']);
+            echo json_encode(['success' => false, 'error' => 'Switch to JLD Minerals or Jaichand Lal Daga in the header.']);
             return;
         }
 
@@ -174,10 +173,11 @@ class RemindersJobsController
             return;
         }
 
-        $company = isset($_POST['company']) ? trim((string) $_POST['company']) : '';
+        CompanyContext::initializeForUser();
+        $company = ReminderCompany::fromActiveCompany() ?? '';
         if (!ReminderCompany::isValid($company)) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Choose JLD Minerals or Jaichand Lal Daga.']);
+            echo json_encode(['success' => false, 'error' => 'Switch to JLD Minerals or Jaichand Lal Daga in the header.']);
             return;
         }
 

@@ -763,7 +763,6 @@ class WebController
             'title' => 'Email & WhatsApp Reminders',
             'user' => $user,
             'csrf_token' => CsrfMiddleware::getToken(),
-            'reminder_companies' => \App\Support\ReminderCompany::choices(),
             'reminder_default_company' => \App\Support\ReminderCompany::fromActiveCompany(),
         ]);
     }

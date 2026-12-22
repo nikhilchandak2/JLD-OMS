@@ -47,7 +47,7 @@ php scripts/check_reminders_setup.php
 
 1. Export receivables from Busy as CSV
 2. Open OMS → Reminders
-3. Choose company if asked
+3. Switch to JLD Minerals or Jaichand Lal Daga in the header
 4. If contacts changed, upload `master_contacts.csv` and click **Save contacts**
 5. Upload the receivables CSV and click **Run reminders**
 6. Wait until status is Completed
