@@ -1,0 +1,111 @@
+==========================================
+WHATSAPP TEMPLATE FOR JLD MINERALS PRIVATE LIMITED
+==========================================
+
+TEMPLATE SETTINGS:
+------------------
+Template Name: jld_minerals_payment_reminder_pdf_link
+Category: MARKETING (or UTILITY if you prefer 24-hour window)
+Language: English (en)
+
+TEMPLATE BODY (Copy this entire section):
+------------------------------------------
+
+Dear {{1}},
+
+This is a reminder regarding your outstanding payment.
+
+*Invoice Details:*
+• Invoice Count: {{2}}
+• Total Amount Due: Rs. {{3}}
+
+Please review your invoice statement by clicking the link below:
+
+{{4}}
+
+*Payment Details:*
+Bank: ICICI Bank
+Account: JLD Minerals Private Limited
+Account No: 670051200131
+IFSC: ICIC0006700
+
+If payment has already been made, please disregard this message.
+
+For queries, contact us at:
+📧 accounts@jldminerals.com
+📱 +91-9929415700
+
+Best regards,
+Accounting Team
+JLD Minerals
+
+==========================================
+
+VARIABLE MAPPING (For your reference):
+--------------------------------------
+{{1}} = Customer Name (e.g., "Multistone Granito Pvt Ltd")
+{{2}} = Number of invoices (e.g., "3")
+{{3}} = Total amount due (e.g., "116590")
+{{4}} = PDF Link URL (will be automatically shortened)
+
+IMPORTANT NOTES:
+----------------
+1. Template Name: jld_minerals_payment_reminder_pdf_link
+2. Category: MARKETING (recommended - no 24-hour window restriction)
+   OR UTILITY (if you want 24-hour window requirement)
+3. Language: English (en)
+4. Variables: {{1}}, {{2}}, {{3}}, {{4}}
+5. {{4}} is the PDF link variable - it will be automatically shortened
+6. Approval: Template needs WhatsApp/Meta approval (24-48 hours)
+
+==========================================
+
+STEP-BY-STEP INSTRUCTIONS:
+--------------------------
+1. Go to Twilio Console → Content Editor
+   https://console.twilio.com/us1/develop/sms/content-editor
+
+2. Click "Create new Content"
+
+3. Select "WhatsApp Template"
+
+4. Fill in:
+   - Template Name: jld_minerals_payment_reminder_pdf_link
+   - Category: MARKETING (or UTILITY)
+   - Language: English
+
+5. Paste the TEMPLATE BODY above into the Body field
+
+6. Twilio will automatically detect variables {{1}}, {{2}}, {{3}}, {{4}}
+
+7. Click "Submit" for approval
+
+8. Wait for Meta/WhatsApp approval (24-48 hours)
+
+9. Once approved, you'll get a Template SID (Content SID)
+   Format: HXxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+10. Share the Template SID with me to update config.json
+
+==========================================
+
+SAMPLE PDF LINK FOR TEMPLATE APPROVAL:
+--------------------------------------
+Use this as a sample PDF link when creating the template:
+
+https://jld-reminders.s3.ap-south-1.amazonaws.com/statements/Sample_Invoice_Statement.pdf
+
+==========================================
+
+AFTER APPROVAL - UPDATE CONFIG.JSON:
+------------------------------------
+Once you get the Template SID, update:
+
+"TWILIO_WA_TEMPLATE_SID": "HX_YOUR_NEW_TEMPLATE_SID_HERE",
+"TWILIO_WA_TEMPLATE_NAME": "jld_minerals_payment_reminder_pdf_link",
+
+==========================================
+
+
+
+

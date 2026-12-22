@@ -1,0 +1,36 @@
+==========================================
+SAMPLE PDF LINK FOR TEMPLATE APPROVAL
+==========================================
+
+Use this link when creating the WhatsApp template in Twilio:
+
+https://jld-reminders.s3.ap-south-1.amazonaws.com/statements/Sample_Invoice_Statement.pdf
+
+==========================================
+
+INSTRUCTIONS:
+-------------
+1. When creating the template in Twilio Content Editor
+2. In the Body section, where you have {{4}} (PDF link variable)
+3. Replace {{4}} with the sample link above for preview/approval
+4. OR use it as a sample when Twilio asks for a sample URL
+
+Note: This is just for template approval. The actual PDF links will be 
+automatically generated and shortened when sending messages.
+
+==========================================
+
+ALTERNATIVE SAMPLE LINKS (if needed):
+--------------------------------------
+If the above link doesn't work, you can also use:
+
+https://jldminerals.com/sample-invoice.pdf
+https://example.com/sample-invoice-statement.pdf
+
+But the S3 link above is recommended as it matches your actual setup.
+
+==========================================
+
+
+
+
