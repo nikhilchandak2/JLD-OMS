@@ -58,7 +58,6 @@ if ($adminLinks) {
 }
 
 $reqPath = rtrim((string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH), '/') ?: '/dashboard';
-$showCompanySwitcher = preg_match('~^/(dashboard|orders|analytics|dispatch|reports|payroll|admin|data-feeds|export|crm|visit-requests)(/|$)~', $reqPath);
 $menuPath = match (true) {
     preg_match('~^/crm/parties/\d+/intake$~', $reqPath) === 1 => '/crm/intake',
     preg_match('~^/crm/parties/\d+~', $reqPath) === 1 => '/crm-party',
@@ -121,7 +120,7 @@ if ($currentSection === '' && (str_starts_with($reqPath, '/crm') || str_starts_w
         <span class="oms-section"><?= htmlspecialchars($currentSection === 'Home' ? 'Overview' : ($currentSection ?: 'JLD Minerals')) ?></span>
     <?php endif; ?>
     <div class="app-topbar-actions ms-auto">
-        <?php if (!empty($companies_list) && $showCompanySwitcher): ?>
+        <?php if (!empty($companies_list)): ?>
         <div class="dropdown">
             <button class="oms-company dropdown-toggle" type="button" data-bs-toggle="dropdown" id="companySwitcherBtn"
                     aria-expanded="false" title="Switch company">

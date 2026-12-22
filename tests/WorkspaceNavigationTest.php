@@ -15,6 +15,7 @@ class WorkspaceNavigationTest extends DatabaseTestCase
     {
         parent::setUp();
         $this->company = $this->createCompany();
+        $this->createCompany();
         CompanyContext::setActiveCompanyId($this->company);
         $_SESSION += [
             'user_id' => $this->createUser()['id'], 'user_role' => 'admin',
@@ -89,6 +90,8 @@ class WorkspaceNavigationTest extends DatabaseTestCase
             };
             [$code, $html] = $this->render($role, $uri, $method);
             self::assertSame(200, $code, $role);
+            self::assertStringContainsString('id="companySwitcherBtn"', $html, $role);
+            self::assertStringContainsString('onclick="switchCompany(', $html, $role);
             $menu = $this->menu($html);
             preg_match_all('~href="([^"]+)"~', $menu, $links);
             self::assertNotEmpty($links[1], $role);
@@ -133,11 +136,14 @@ class WorkspaceNavigationTest extends DatabaseTestCase
                 }
                 self::assertSame(1, substr_count($this->menu($html), 'aria-current="page"'), "$role: $path");
                 self::assertStringContainsString('href="' . $path . '" aria-current="page"', $this->menu($html), "$role: $path");
+                self::assertStringContainsString('id="companySwitcherBtn"', $html, "$role: $path");
+                self::assertStringContainsString('onclick="switchCompany(', $html, "$role: $path");
             }
             [$partyStatus, $partyHtml] = $this->render($role, '/crm/parties/1', 'crmPartyDetail', ['1']);
             if ($partyStatus === 200) {
                 self::assertStringNotContainsString('href="/crm" aria-current="page"', $this->menu($partyHtml), "$role party detail");
                 self::assertStringContainsString('<details open>', str_replace("\n", '', $this->menu($partyHtml)), "$role party detail");
+                self::assertStringContainsString('id="companySwitcherBtn"', $partyHtml, "$role party detail");
             }
             [$briefingStatus] = $this->render($role, '/crm/parties/1/briefing', 'crmPartyBriefing', ['1']);
             self::assertSame($role === 'technical' ? 403 : 200, $briefingStatus, "$role briefing");
@@ -164,14 +170,14 @@ class WorkspaceNavigationTest extends DatabaseTestCase
                 }
                 self::assertSame(1, substr_count($this->menu($html), 'aria-current="page"'), "$role: $path");
                 self::assertStringContainsString('href="' . $path . '" aria-current="page"', $this->menu($html), "$role: $path");
-                if (in_array($role, ['admin', 'entry', 'view'], true)) {
-                    self::assertStringContainsString('id="companySwitcherBtn"', $html, "$role: $path");
-                }
+                self::assertStringContainsString('id="companySwitcherBtn"', $html, "$role: $path");
+                self::assertStringContainsString('onclick="switchCompany(', $html, "$role: $path");
             }
         }
         [$legacyStatus, $legacyHtml] = $this->render('admin', '/analytics/orders', 'analyticsOrders');
         self::assertSame(200, $legacyStatus);
         self::assertStringContainsString('href="/orders/analytics" aria-current="page"', $this->menu($legacyHtml));
+        self::assertStringContainsString('id="companySwitcherBtn"', $legacyHtml);
 
         foreach (['/dashboard' => 'dashboard', '/analytics/parties' => 'analyticsParties', '/orders/analytics' => 'ordersAnalytics'] as $path => $method) {
             [$code, $html] = $this->render('admin', $path, $method);
@@ -197,11 +203,14 @@ class WorkspaceNavigationTest extends DatabaseTestCase
                 }
                 self::assertSame(1, substr_count($this->menu($html), 'aria-current="page"'), "$role: $path");
                 self::assertStringContainsString('href="' . $path . '" aria-current="page"', $this->menu($html), "$role: $path");
+                self::assertStringContainsString('id="companySwitcherBtn"', $html, "$role: $path");
+                self::assertStringContainsString('onclick="switchCompany(', $html, "$role: $path");
             }
         }
         [$wheelsStatus, $wheelsHtml] = $this->render('admin', '/tracking/wheelseye-data', 'wheelseyeData');
         self::assertSame(200, $wheelsStatus);
         self::assertStringContainsString('href="/tracking" aria-current="page"', $this->menu($wheelsHtml));
+        self::assertStringContainsString('id="companySwitcherBtn"', $wheelsHtml);
 
         $payrollPages = [
             '/payroll' => 'payroll', '/payroll/employees' => 'payrollEmployees',
@@ -232,6 +241,7 @@ class WorkspaceNavigationTest extends DatabaseTestCase
         [$runStatus, $runHtml] = $this->render('admin', '/payroll/runs/3', 'payrollRunDetail', ['3']);
         self::assertSame(200, $runStatus);
         self::assertStringContainsString('href="/payroll/runs" aria-current="page"', $this->menu($runHtml));
+        self::assertStringContainsString('id="companySwitcherBtn"', $runHtml);
 
         $adminPages = [
             '/admin/parties' => 'parties', '/admin/products' => 'products',
@@ -251,11 +261,14 @@ class WorkspaceNavigationTest extends DatabaseTestCase
                 }
                 self::assertSame(1, substr_count($this->menu($html), 'aria-current="page"'), "$role: $path");
                 self::assertStringContainsString('href="' . $path . '" aria-current="page"', $this->menu($html), "$role: $path");
+                self::assertStringContainsString('id="companySwitcherBtn"', $html, "$role: $path");
+                self::assertStringContainsString('onclick="switchCompany(', $html, "$role: $path");
             }
         }
         [$importStatus, $importHtml] = $this->render('admin', '/admin/parties/import', 'partiesImport');
         self::assertSame(200, $importStatus);
         self::assertStringContainsString('href="/admin/parties" aria-current="page"', $this->menu($importHtml));
+        self::assertStringContainsString('id="companySwitcherBtn"', $importHtml);
     }
 
     public function testOldOpenOrdersAndBillingSearchMatchDashboardScope(): void
