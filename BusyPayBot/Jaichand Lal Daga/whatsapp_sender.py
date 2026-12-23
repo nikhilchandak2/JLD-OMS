@@ -188,6 +188,9 @@ def send_whatsapp(customer_data):
         
         # Clean customer name (remove any problematic characters)
         clean_customer_name = str(customer_name).strip()
+
+        # Load company config for the PDF-link WhatsApp message
+        company_config = get_company_config()
         
         # Ensure all values are strings
         variables = {
