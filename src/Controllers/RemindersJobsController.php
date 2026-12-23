@@ -227,17 +227,55 @@ class RemindersJobsController
             return;
         }
 
-        $root = dirname(__DIR__, 2);
-        $path = $root . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'reminders_reports' . DIRECTORY_SEPARATOR . $id . '.pdf';
-        if (!is_file($path)) {
+        CompanyContext::initializeForUser();
+        $job = $this->readJob($id);
+        $activeCompany = ReminderCompany::fromActiveCompany();
+        if ($job === null || $activeCompany === null || ($job['company'] ?? '') !== $activeCompany) {
             http_response_code(404);
             echo 'Delivery report not found';
             return;
         }
 
+        $path = \App\Support\ReminderReportStore::ensureStored($job);
+        if ($path === null || !is_file($path)) {
+            http_response_code(404);
+            echo 'Delivery report not found';
+            return;
+        }
+
+        $download = isset($_GET['download']) && (string) $_GET['download'] !== '0';
         header('Content-Type: application/pdf');
-        header('Content-Disposition: attachment; filename="delivery_report_' . $id . '.pdf"');
+        header('Content-Disposition: ' . ($download ? 'attachment' : 'inline') . '; filename="delivery_report_' . $id . '.pdf"');
         readfile($path);
+    }
+
+    public function reports(): void
+    {
+        header('Content-Type: application/json');
+
+        $user = $this->authService->getCurrentUser();
+        if (!$user || !$this->authService->hasAnyRole(['admin', 'accounts'])) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Access denied']);
+            return;
+        }
+
+        CompanyContext::initializeForUser();
+        $company = ReminderCompany::fromActiveCompany() ?? '';
+        if (!ReminderCompany::isValid($company)) {
+            echo json_encode([
+                'success' => true,
+                'company' => null,
+                'reports' => [],
+            ]);
+            return;
+        }
+
+        echo json_encode([
+            'success' => true,
+            'company' => $company,
+            'reports' => \App\Support\ReminderReportStore::listForCompany($company),
+        ]);
     }
 
     public function status(string $id): void
@@ -545,9 +583,9 @@ class RemindersJobsController
             'success' => $job['success'] ?? null,
             'output' => $job['output'] ?? null,
             'runner' => $job['runner'] ?? null,
-            'report_available' => !empty($job['report']['path']) && is_file((string) $job['report']['path']),
-            'report_url' => (!empty($job['id']) && !empty($job['report']['path']))
-                ? '/api/reminders/jobs/' . rawurlencode((string) $job['id']) . '/report'
+            'report_available' => \App\Support\ReminderReportStore::ensureStored($job) !== null,
+            'report_url' => !empty($job['id']) && \App\Support\ReminderReportStore::ensureStored($job) !== null
+                ? '/api/reminders/jobs/' . rawurlencode((string) $job['id']) . '/report?download=1'
                 : null,
             'csv' => [
                 'original_name' => $job['csv']['original_name'] ?? null,

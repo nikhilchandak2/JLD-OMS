@@ -8,6 +8,7 @@ if (in_array($accountsRole, ['admin', 'accounts'], true)) {
     }
     $accountsLinks += [
         '/admin/reminders' => 'Reminders',
+        '/admin/reminders/reports' => 'Delivery reports',
         '/admin/tds' => 'TDS',
         '/admin/bills/import' => 'Import bills (Busy)',
         '/export' => 'Export documents',

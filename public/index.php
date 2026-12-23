@@ -149,6 +149,7 @@ $router->group('/api', function($router) {
         $router->post('/reminders/jobs', 'RemindersJobsController@create');
         $router->get('/reminders/jobs/{id}', 'RemindersJobsController@status');
         $router->get('/reminders/jobs/{id}/report', 'RemindersJobsController@report');
+        $router->get('/reminders/reports', 'RemindersJobsController@reports');
         $router->post('/reminders/jobs/{id}/cancel', 'RemindersJobsController@cancel');
         $router->get('/reminders/setup', 'RemindersJobsController@setup');
         $router->post('/reminders/contacts', 'RemindersJobsController@uploadContacts');
@@ -428,6 +429,7 @@ $router->get('/admin/products', 'WebController@products');
 $router->get('/admin/products/import', 'WebController@productsImport');
 $router->get('/admin/outstanding', 'WebController@outstanding');
 $router->get('/admin/reminders', 'WebController@reminders');
+$router->get('/admin/reminders/reports', 'WebController@reminderReports');
 $router->get('/admin/tds', 'WebController@tds');
 $router->get('/admin/bills/import', 'WebController@adminImportBills');
 $router->get('/analytics/orders', 'WebController@analyticsOrders');

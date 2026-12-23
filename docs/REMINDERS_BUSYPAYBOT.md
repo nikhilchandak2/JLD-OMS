@@ -6,7 +6,8 @@ Accounts / Admin open **Accounts → Reminders**, upload the Busy Bills Receivab
 2. Runs that company’s BusyPayBot on the OMS server
 3. Sends email and WhatsApp using the saved contacts and config
 4. Shows live output
-5. Lets the accountant download the delivery report PDF
+5. Lets the accountant open or download the delivery report PDF
+6. Keeps past reports on **Accounts → Delivery reports** for the company selected in the header
 
 The accountant PC does not need to stay open, and the offline runner is no longer required.
 

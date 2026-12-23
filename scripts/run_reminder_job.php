@@ -179,18 +179,14 @@ fclose($pipes[1]);
 fclose($pipes[2]);
 $exitCode = proc_close($proc);
 
-$reportPath = null;
-$outputDir = $companyDir . DIRECTORY_SEPARATOR . 'output';
-if (is_dir($outputDir)) {
-    $reports = glob($outputDir . DIRECTORY_SEPARATOR . 'delivery_report_*.pdf') ?: [];
-    usort($reports, static fn($a, $b) => filemtime($b) <=> filemtime($a));
-    if (!empty($reports[0]) && is_file($reports[0]) && filemtime($reports[0]) >= ($startedAt - 5)) {
-        $dest = $reportsDir . DIRECTORY_SEPARATOR . $jobId . '.pdf';
-        if (@copy($reports[0], $dest)) {
-            $reportPath = $dest;
-        }
-    }
-}
+$reportPath = \App\Support\ReminderReportStore::ensureStored([
+    'id' => $jobId,
+    'company' => $company,
+    'started_at' => gmdate('c', $startedAt),
+    'completed_at' => gmdate('c'),
+    'output' => $output,
+    'report' => null,
+]);
 
 $job['status'] = $exitCode === 0 ? 'completed' : 'failed';
 $job['success'] = $exitCode === 0;

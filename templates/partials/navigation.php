@@ -30,7 +30,9 @@ if ($crmLinks) {
 if ($accounts) {
     $sectionLinks['Accounts'] = [
         '/admin/outstanding' => 'Outstanding',
-        '/admin/reminders' => 'Reminders', '/admin/tds' => 'TDS',
+        '/admin/reminders' => 'Reminders',
+        '/admin/reminders/reports' => 'Delivery reports',
+        '/admin/tds' => 'TDS',
         '/admin/bills/import' => 'Import bills (Busy)', '/export' => 'Export documents',
     ];
     if ($admin) {

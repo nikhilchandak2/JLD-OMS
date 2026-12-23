@@ -10,7 +10,10 @@ $canRunReminders = $reminderCompany !== '';
             <h1 class="page-title"><i class="bi bi-envelope-check me-2"></i>Email & WhatsApp Reminders</h1>
             <p class="page-subtitle mb-0">Upload the Busy Bills Receivable CSV and click Run reminders. OMS sends email and WhatsApp, then prepares the delivery report.</p>
         </div>
-        <a href="/admin/outstanding" class="btn btn-outline-secondary">Back to outstanding</a>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="/admin/reminders/reports" class="btn btn-outline-primary">Delivery reports</a>
+            <a href="/admin/outstanding" class="btn btn-outline-secondary">Back to outstanding</a>
+        </div>
     </div>
 </div>
 
@@ -58,6 +61,9 @@ $canRunReminders = $reminderCompany !== '';
             <button type="button" class="btn btn-primary" id="btnRunWithCsv" disabled>
                 <i class="bi bi-play-circle me-1"></i> Run reminders
             </button>
+            <a class="btn btn-outline-primary d-none" id="btnOpenReport" href="#" target="_blank" rel="noopener">
+                <i class="bi bi-box-arrow-up-right me-1"></i> Open delivery report
+            </a>
             <a class="btn btn-outline-success d-none" id="btnDownloadReport" href="#" target="_blank">
                 <i class="bi bi-download me-1"></i> Download delivery report
             </a>
@@ -86,6 +92,7 @@ $canRunReminders = $reminderCompany !== '';
     const contactsInput = document.getElementById('contactsFile');
     const btnRunWithCsv = document.getElementById('btnRunWithCsv');
     const btnUploadContacts = document.getElementById('btnUploadContacts');
+    const btnOpenReport = document.getElementById('btnOpenReport');
     const btnDownloadReport = document.getElementById('btnDownloadReport');
     const setupStatus = document.getElementById('setupStatus');
     let currentJobId = null;
@@ -110,6 +117,7 @@ $canRunReminders = $reminderCompany !== '';
     function showJob(job) {
         outputCard.style.display = 'block';
         const st = job.status || 'pending';
+        btnOpenReport.classList.add('d-none');
         btnDownloadReport.classList.add('d-none');
         if (st === 'pending') {
             outputStatus.textContent = 'Queued';
@@ -126,6 +134,8 @@ $canRunReminders = $reminderCompany !== '';
             successEl.style.display = 'block';
             outputText.textContent = job.output || '(no output)';
             if (job.report_available && job.report_url) {
+                btnOpenReport.href = job.report_url.replace('?download=1', '');
+                btnOpenReport.classList.remove('d-none');
                 btnDownloadReport.href = job.report_url;
                 btnDownloadReport.classList.remove('d-none');
             }
@@ -136,6 +146,8 @@ $canRunReminders = $reminderCompany !== '';
             errEl.style.display = 'block';
             outputText.textContent = job.output || '(no output)';
             if (job.report_available && job.report_url) {
+                btnOpenReport.href = job.report_url.replace('?download=1', '');
+                btnOpenReport.classList.remove('d-none');
                 btnDownloadReport.href = job.report_url;
                 btnDownloadReport.classList.remove('d-none');
             }
@@ -154,6 +166,7 @@ $canRunReminders = $reminderCompany !== '';
         outputStatus.textContent = 'Running…';
         outputStatus.className = 'badge bg-secondary';
         btn.disabled = true;
+        btnOpenReport.classList.add('d-none');
         btnDownloadReport.classList.add('d-none');
     }
 

@@ -767,6 +767,26 @@ class WebController
         ]);
     }
 
+    public function reminderReports(): void
+    {
+        $this->requireAuth();
+        if (!$this->authService->hasAnyRole(['admin', 'accounts'])) {
+            http_response_code(403);
+            $this->renderTemplate('error', ['title' => 'Access Denied', 'message' => 'Reminders access required']);
+            return;
+        }
+        $user = $this->authService->getCurrentUser();
+        CompanyContext::initializeForUser();
+        $company = \App\Support\ReminderCompany::fromActiveCompany();
+        $this->renderTemplate('admin/reminder-reports', [
+            'title' => 'Reminder delivery reports',
+            'user' => $user,
+            'csrf_token' => CsrfMiddleware::getToken(),
+            'reminder_default_company' => $company,
+            'reminder_reports' => $company ? \App\Support\ReminderReportStore::listForCompany($company) : [],
+        ]);
+    }
+
     /**
      * CRM – Customer Relationship Management (funnel, contacts, activities, samples, receivables).
      * Uses Parties as accounts; no separate leads/deals.

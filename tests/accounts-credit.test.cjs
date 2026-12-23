@@ -12,6 +12,7 @@ function render(template, role = 'accounts', uri) {
         'admin/outstanding': '/admin/outstanding',
         'admin/import-bills': '/admin/bills/import',
         'admin/reminders': '/admin/reminders',
+        'admin/reminder-reports': '/admin/reminders/reports',
         'admin/tds': '/admin/tds',
         parties: '/admin/parties',
         'data-feeds/upload': '/data-feeds/upload',
@@ -27,6 +28,7 @@ function render(template, role = 'accounts', uri) {
         $can_open_crm = in_array($user['role'], ['entry', 'admin', 'crm', 'sales', 'marketing', 'technical'], true);
         $can_delete_tds = $user['role'] === 'admin';
         $reminder_default_company = 'jld_minerals';
+        $reminder_reports = [];
         $companies_list = [['id' => 7, 'name' => 'JLD Minerals Private Limited']];
         $active_company = ['id' => 7, 'name' => 'JLD Minerals Private Limited'];
         $run_id = 3;
@@ -68,6 +70,12 @@ test('accounts pages share local tabs and keep daily ledger upload obvious', () 
     assert.match(reminders, /the same company as the header switcher/);
     assert.doesNotMatch(reminders, /Choose the company this CSV belongs to/);
     assert.doesNotMatch(reminders, /id="reminderCompany"[^>]*class="form-select"/);
+    assert.match(reminders, /href="\/admin\/reminders\/reports"/);
+
+    const reports = render('admin/reminder-reports');
+    assert.match(reports, /Reminder delivery reports/);
+    assert.match(reports, /href="\/admin\/reminders\/reports" aria-current="page"/);
+    assert.match(reports, /Showing delivery reports for/);
 
     const tds = render('admin/tds');
     assert.match(tds, /href="\/admin\/tds" aria-current="page"/);
