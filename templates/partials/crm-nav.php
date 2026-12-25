@@ -3,7 +3,7 @@ $crmLinks = require __DIR__ . '/crm-links.php';
 $crmRole = $user['role'] ?? '';
 $crmHome = $crmRole === 'dispatch'
     ? '/dispatch'
-    : (in_array($crmRole, ['admin', 'crm', 'entry', 'sales', 'marketing'], true) ? '/crm' : '/crm/intake');
+    : '/crm';
 $crmPath = rtrim((string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH), '/') ?: '/';
 $crmCurrent = match (true) {
     str_starts_with($crmPath, '/crm/deals/new') => '/crm/deals/new',
@@ -12,6 +12,7 @@ $crmCurrent = match (true) {
     str_starts_with($crmPath, '/crm/intake') || preg_match('~^/crm/parties/\d+/intake$~', $crmPath) === 1 => '/crm/intake',
     str_starts_with($crmPath, '/data-feeds') => '/data-feeds',
     str_starts_with($crmPath, '/visit-requests') => '/visit-requests',
+    str_starts_with($crmPath, '/crm-app') => '/crm-app',
     default => $crmPath,
 };
 ?>

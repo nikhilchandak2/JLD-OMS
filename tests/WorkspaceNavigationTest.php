@@ -115,39 +115,25 @@ class WorkspaceNavigationTest extends DatabaseTestCase
         [$denied] = $this->render('sales', '/admin/outstanding', 'outstanding');
         self::assertSame(403, $denied);
 
-        $crmPages = [
-            '/crm' => 'crm', '/crm/deals' => 'crmDeals', '/crm/deals/new' => 'crmDealNew',
-            '/crm/pipeline' => 'crmPipeline', '/crm/visits/new' => 'crmVisitNew',
-            '/crm/visits/overdue' => 'crmVisitsOverdue', '/crm/dormancy' => 'crmDormancy',
-            '/crm/forecasts' => 'crmForecasts', '/crm/intake' => 'crmTechIntakeIndex',
-            '/crm/technical-queue' => 'crmTechnicalQueue', '/crm/escalations' => 'crmEscalations',
-            '/visit-requests' => 'visitRequests',
-        ];
         foreach (['admin', 'crm', 'sales', 'entry', 'marketing', 'technical'] as $role) {
-            $home = $this->render($role, $role === 'technical' ? '/crm/intake' : '/crm', $role === 'technical' ? 'crmTechIntakeIndex' : 'crm');
-            self::assertSame(200, $home[0], $role);
-            $menu = $this->menu($home[1]);
-            foreach ($crmPages as $path => $method) {
-                [$status, $html] = $this->render($role, $path, $method);
-                self::assertContains($status, [200, 403], "$role: $path");
-                self::assertSame($status === 200, str_contains($menu, 'href="' . $path . '"'), "$role: $path");
-                if ($status !== 200) {
-                    continue;
-                }
-                self::assertSame(1, substr_count($this->menu($html), 'aria-current="page"'), "$role: $path");
-                self::assertStringContainsString('href="' . $path . '" aria-current="page"', $this->menu($html), "$role: $path");
-                self::assertStringContainsString('id="companySwitcherBtn"', $html, "$role: $path");
-                self::assertStringContainsString('onclick="switchCompany(', $html, "$role: $path");
-            }
-            [$partyStatus, $partyHtml] = $this->render($role, '/crm/parties/1', 'crmPartyDetail', ['1']);
-            if ($partyStatus === 200) {
-                self::assertStringNotContainsString('href="/crm" aria-current="page"', $this->menu($partyHtml), "$role party detail");
-                self::assertStringContainsString('<details open>', str_replace("\n", '', $this->menu($partyHtml)), "$role party detail");
-                self::assertStringContainsString('id="companySwitcherBtn"', $partyHtml, "$role party detail");
-            }
-            [$briefingStatus] = $this->render($role, '/crm/parties/1/briefing', 'crmPartyBriefing', ['1']);
-            self::assertSame($role === 'technical' ? 403 : 200, $briefingStatus, "$role briefing");
+            $_SESSION['user_role'] = $role;
+            $_SERVER['REQUEST_URI'] = '/crm';
+            ob_start();
+            (new \App\Controllers\CrmWorkspaceController())->page();
+            $html = (string)ob_get_clean();
+            self::assertStringContainsString('/crm-workspace/ui.js', $html, $role);
+            self::assertStringContainsString('Sales workspace', $html, $role);
         }
+        foreach (['admin', 'crm', 'sales', 'entry'] as $role) {
+            $home = $this->render($role, '/orders', 'orders');
+            if ($home[0] !== 200) {
+                continue;
+            }
+            self::assertStringContainsString('href="/crm"', $this->menu($home[1]), $role);
+            self::assertStringNotContainsString('href="/crm/deals"', $this->menu($home[1]), $role);
+        }
+        [$visitStatus] = $this->render('technical', '/visit-requests', 'visitRequests');
+        self::assertSame(200, $visitStatus);
 
         $reportPages = [
             '/reports' => 'reports', '/reports/daily-dispatch' => 'dailyDispatchReport',

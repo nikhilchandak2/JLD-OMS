@@ -18,9 +18,15 @@ COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader
 echo "=== Deploy: run all migrations ==="
 php scripts/migrate.php
 
-echo "=== Deploy: refresh CRM pipeline, dormancy, and forecast actuals ==="
+echo "=== Deploy: CRM workspace files and Node engine ==="
+mkdir -p storage/crm_workspace
+command -v node >/dev/null || {
+  echo "WARNING: Node.js is required for the sales workspace CRM."
+}
+
+echo "=== Deploy: refresh forecast actuals ==="
 php scripts/crm_nightly.php || {
-  echo "WARNING: CRM nightly refresh failed. Pipeline, dormant accounts, and forecast vs actual may stay on the previous snapshot until the next successful run."
+  echo "WARNING: Forecast actuals refresh failed. Dispatch forecast vs actual may stay on the previous snapshot until the next successful run."
 }
 
 echo "=== Deploy: verify Busy PDF parser ==="

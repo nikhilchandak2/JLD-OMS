@@ -20,6 +20,11 @@ class WebController
     public function loginForm(): void
     {
         if ($this->authService->isAuthenticated()) {
+            $ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
+            if (strpos($ua, 'JLDCrmApp') !== false) {
+                header('Location: /crm');
+                return;
+            }
             $user = $this->authService->getCurrentUser();
             $home = ($user['role'] ?? '') === 'admin' ? '/dashboard' : $this->getDefaultHomeForRole($user['role'] ?? '');
             header('Location: ' . $home);
@@ -60,7 +65,7 @@ class WebController
             'sales' => '/orders',
             'dispatch' => '/dispatch',
             'marketing' => '/crm',
-            'technical' => '/crm/intake',
+            'technical' => '/crm',
         ];
         return $homes[$role] ?? '/orders';
     }
@@ -334,7 +339,7 @@ class WebController
             'csrf_token' => CsrfMiddleware::getToken()
         ]);
     }
-    
+
     public function users(): void
     {
         $this->requireAuth();

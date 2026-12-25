@@ -111,6 +111,10 @@ $attendanceTable = $pdo->query("SHOW TABLES LIKE 'payroll_attendance'")->fetch()
 if ($attendanceTable === false) {
     $applySqlFile($pdo, $migrationsDir . '/060_payroll_attendance.sql');
 }
+$workspaceTable = $pdo->query("SHOW TABLES LIKE 'crm_workspace_entries'")->fetch();
+if ($workspaceTable === false) {
+    $applySqlFile($pdo, $migrationsDir . '/062_crm_workspace.sql');
+}
 $handoffGate = $pdo->query(
     "SELECT is_active FROM crm_stage_exit_criteria WHERE field_key = 'handoff_packet_transferred' LIMIT 1"
 )->fetch();

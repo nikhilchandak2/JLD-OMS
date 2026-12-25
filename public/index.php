@@ -263,6 +263,14 @@ $router->group('/api', function($router) {
         $router->get('/analytics/pending', 'AnalyticsController@pending');
         $router->get('/analytics/parties', 'AnalyticsController@parties');
         
+        // Sales workspace API (zip CRM rules, OMS session)
+        $router->get('/crm-workspace/workspace', 'CrmWorkspaceController@workspace');
+        $router->post('/crm-workspace/change', 'CrmWorkspaceController@change');
+        $router->get('/crm-workspace/file', 'CrmWorkspaceController@file');
+        $router->post('/crm-workspace/file', 'CrmWorkspaceController@file');
+        $router->post('/crm-workspace/unlock', 'CrmWorkspaceController@unlock');
+        $router->post('/crm-workspace/lock', 'CrmWorkspaceController@lock');
+
         // CRM API
         $router->get('/crm/summary', 'CrmController@summary');
         $router->get('/crm/stages', 'CrmController@stages');
@@ -447,26 +455,28 @@ $router->get('/dumper-assignment', 'WebController@dumperAssignment');
 // Export Documents (Nepal) - separate module, not linked to OMS orders/tracking
 $router->get('/export', 'WebController@exportDocuments');
 
-// CRM – Customer Relationship Management (funnel, contacts, activities, samples, receivables)
-$router->get('/crm', 'WebController@crm');
-$router->get('/crm/funnel', 'WebController@crmFunnel');
-$router->get('/crm/parties/new', 'WebController@crmPartyNew');
-$router->get('/crm/parties/{id}/briefing', 'WebController@crmPartyBriefing');
-$router->get('/crm/parties/{id}/intake', 'WebController@crmTechIntakeWorkbook');
-$router->get('/crm/intake', 'WebController@crmTechIntakeIndex');
-$router->get('/crm/parties/{id}', 'WebController@crmPartyDetail');
-$router->get('/crm/import-receivables', 'WebController@crmImportReceivables');
-$router->get('/crm/deals', 'WebController@crmDeals');
-$router->get('/crm/deals/new', 'WebController@crmDealNew');
-$router->get('/crm/deals/{id}', 'WebController@crmDealDetail');
-$router->get('/crm/technical-queue', 'WebController@crmTechnicalQueue');
-$router->get('/crm/visits/new', 'WebController@crmVisitNew');
-$router->get('/crm/visits/overdue', 'WebController@crmVisitsOverdue');
-$router->get('/crm/dormancy', 'WebController@crmDormancy');
-$router->get('/crm/escalations', 'WebController@crmEscalations');
-$router->get('/crm/forecasts', 'WebController@crmForecasts');
+// CRM – zip sales workspace, plus forecast vs actual used by dispatch
+$router->get('/crm-app', 'CrmWorkspaceController@appDownloadPage');
+$router->get('/downloads/jld-crm.apk', 'CrmWorkspaceController@appApk');
+$router->get('/crm', 'CrmWorkspaceController@page');
+$router->get('/crm/funnel', 'CrmWorkspaceController@legacy');
+$router->get('/crm/parties/new', 'CrmWorkspaceController@legacy');
+$router->get('/crm/parties/{id}/briefing', 'CrmWorkspaceController@legacy');
+$router->get('/crm/parties/{id}/intake', 'CrmWorkspaceController@legacy');
+$router->get('/crm/intake', 'CrmWorkspaceController@legacy');
+$router->get('/crm/parties/{id}', 'CrmWorkspaceController@legacy');
+$router->get('/crm/import-receivables', 'CrmWorkspaceController@legacy');
+$router->get('/crm/deals', 'CrmWorkspaceController@legacy');
+$router->get('/crm/deals/new', 'CrmWorkspaceController@legacy');
+$router->get('/crm/deals/{id}', 'CrmWorkspaceController@legacy');
+$router->get('/crm/technical-queue', 'CrmWorkspaceController@legacy');
+$router->get('/crm/visits/new', 'CrmWorkspaceController@legacy');
+$router->get('/crm/visits/overdue', 'CrmWorkspaceController@legacy');
+$router->get('/crm/dormancy', 'CrmWorkspaceController@legacy');
+$router->get('/crm/escalations', 'CrmWorkspaceController@legacy');
+$router->get('/crm/forecasts', 'CrmWorkspaceController@legacy');
 $router->get('/crm/forecasts/actuals', 'WebController@crmForecastActuals');
-$router->get('/crm/pipeline', 'WebController@crmPipeline');
+$router->get('/crm/pipeline', 'CrmWorkspaceController@legacy');
 $router->get('/payroll/employees/{id}', 'WebController@payrollEmployeeDetail');
 $router->get('/payroll/employees', 'WebController@payrollEmployees');
 $router->get('/payroll/attendance', 'WebController@payrollAttendance');

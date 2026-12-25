@@ -75,7 +75,9 @@ document.getElementById('loginForm').addEventListener('submit', async function(e
         if (response.ok && data.success) {
             const params = new URLSearchParams(window.location.search);
             const redirect = params.get('redirect');
-            window.location.href = (redirect && redirect.startsWith('/')) ? redirect : '/dashboard';
+            const isFuelApp = /JLDFuelApp/.test(navigator.userAgent);
+            const isCrmApp = /JLDCrmApp/.test(navigator.userAgent);
+            window.location.href = (redirect && redirect.startsWith('/')) ? redirect : (isFuelApp ? '/fuel' : (isCrmApp ? '/crm' : '/dashboard'));
         } else {
             showError(data.error || 'Login failed');
         }

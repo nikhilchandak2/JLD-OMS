@@ -1,0 +1,88 @@
+/* OMS brand overlay for the sales workspace. Layout and functions stay as in the zip CRM. */
+:root {
+    --jld-primary: #2b235e;
+    --jld-primary-hover: #1e1a4a;
+    --jld-secondary: #ed1d25;
+    --jld-secondary-hover: #c91621;
+    --oms-tint: #f0eff8;
+    --ink: #2b235e;
+    --muted: #6c757d;
+    --line: #e9ecef;
+    --orange: #2b235e;
+    --bg: #f8f9fa;
+    --navy: #2b235e;
+    color: var(--jld-dark-gray, #495057);
+    background: var(--bg);
+}
+
+body { background: var(--bg); color: #495057; }
+button:hover { color: var(--jld-primary); }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline-color: var(--jld-primary); }
+
+.brand { color: var(--jld-primary); }
+.brand small { color: #6c757d; }
+.navlabel { color: #6c757d; }
+.navitem { color: #495057; }
+.navitem .icon { color: #6c757d; }
+.navitem:hover, .workspace-switch:hover, .item-row:is(button):hover, .choice:hover { background: #f8f9fa; }
+.navitem.selected { background: var(--oms-tint); color: var(--jld-primary); box-shadow: inset 3px 0 var(--jld-primary); }
+.navitem.selected .icon { color: var(--jld-primary); }
+
+.ws-icon { border-color: #ddd9ee; background: var(--oms-tint); color: var(--jld-primary); }
+.avatar { background: var(--jld-primary); }
+.avatar.light { background: var(--oms-tint); color: var(--jld-primary); }
+
+.breadcrumb strong { color: var(--jld-primary); }
+.bell i { background: var(--jld-secondary); }
+
+.hero {
+    background: linear-gradient(135deg, var(--jld-primary) 0%, #1e1a4a 100%);
+}
+.hero-eyebrow i { background: var(--jld-secondary); }
+.hero p { color: #e4e1f2; }
+
+.btn.primary { background: var(--jld-primary); border-color: var(--jld-primary); color: #fff; }
+.btn.primary:hover { background: var(--jld-primary-hover); border-color: var(--jld-primary-hover); color: #fff; }
+.text-btn { color: var(--jld-primary); }
+.text-btn:hover { color: var(--jld-primary-hover); }
+.tabs button.on { color: var(--jld-primary); border-color: var(--jld-primary); }
+.field b { color: var(--jld-secondary); }
+.check-field input { accent-color: var(--jld-primary); }
+.formgroup .choice-add > summary { color: var(--jld-primary); }
+.eyebrow { color: var(--jld-primary); }
+
+.blue { color: var(--jld-primary); background: var(--oms-tint); }
+.orange { color: var(--jld-secondary); background: #fde8e9; }
+.purple { color: #4a4278; background: #eceaf6; }
+.teal, .green { color: #345c4f; background: #e7f3ec; }
+
+.record-link, .report-link { color: var(--jld-primary); }
+th { background: #f8f9fa; color: var(--jld-primary); }
+tbody tr:hover { background: rgba(43, 35, 94, 0.02); }
+
+.field input:focus, .field select:focus, .field textarea:focus,
+.report-controls input:focus, .report-controls select:focus {
+    border-color: var(--jld-primary);
+    box-shadow: 0 0 0 0.2rem rgba(43, 35, 94, 0.25);
+    outline: none;
+}
+
+.folder-card .icon { color: var(--jld-primary); }
+.folder-card:hover { border-color: var(--jld-primary); }
+#taskPopup { border-left-color: var(--jld-secondary); }
+#toast { background: var(--jld-primary); }
+.demo-label { color: #f8d0d2; border-color: #ed1d2573; }
+.crumb-brand { color: var(--jld-primary); }
+
+.stage-cell { background: #faf9fc; border-color: #e6e3f0; }
+.stage-cell i, .score-track { background: #e8e6f0; }
+.league {
+    background: radial-gradient(ellipse at 87% 130%, #4a4278, transparent 51%), linear-gradient(135deg, #2b235e, #1e1a4a);
+}
+.league-period { color: #f3c2c4; }
+.league-medal { border-color: #ed1d25; color: #fff; }
+.board-tabs button[aria-pressed=true] { background: var(--jld-primary); border-color: var(--jld-primary); }
+.score-track i { background: linear-gradient(90deg, #2b235e, #6c6594); }
+.standing > b { color: var(--jld-primary); }
+.emp-avatar { background: var(--oms-tint); color: var(--jld-primary); }
+.employee-metrics button:hover { border-color: var(--jld-primary); }

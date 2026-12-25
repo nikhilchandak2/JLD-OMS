@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="jld_primary">#2B235E</color>
+    <color name="jld_secondary">#ED1D25</color>
+    <color name="jld_white">#FFFFFF</color>
+    <color name="jld_light_gray">#F8F9FA</color>
+</resources>

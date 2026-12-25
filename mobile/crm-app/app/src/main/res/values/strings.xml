@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">JLD CRM</string>
+    <string name="retry">Retry</string>
+    <string name="offline_title">Can\'t reach the sales workspace</string>
+    <string name="offline_message">Check your internet connection and try again.</string>
+</resources>

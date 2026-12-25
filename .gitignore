@@ -20,10 +20,13 @@ scripts/reminders_runner.env
 /storage/reminders_uploads/
 /storage/reminders_jobs/
 /storage/reminders_reports/
+/storage/crm_workspace/
 
 # BusyPayBot runtime secrets and outputs (keep scripts in repo)
 /BusyPayBot/**/config.json
 /BusyPayBot/**/config.json.backup
+/BusyPayBot/**/gmail_oauth.json
+/BusyPayBot/**/gmail_token.json
 /BusyPayBot/**/reminder_history.json
 /BusyPayBot/**/master_contacts.csv
 /BusyPayBot/**/master_contacts - backup.csv
@@ -52,9 +55,13 @@ log.md
 *.tmp
 *.temp
 
-# Android fuel app build output
+# Android app build output
 mobile/fuel-app/.gradle/
 mobile/fuel-app/build/
 mobile/fuel-app/app/build/
 mobile/fuel-app/local.properties
+mobile/crm-app/.gradle/
+mobile/crm-app/build/
+mobile/crm-app/app/build/
+mobile/crm-app/local.properties
 mobile/*.apk
