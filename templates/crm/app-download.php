@@ -30,7 +30,7 @@
         <div class="mark">JLD</div>
         <h1>JLD CRM</h1>
         <p>Sales workspace for the sales and marketing team. Install this Android app, then sign in with your OMS email and password.</p>
-        <a class="btn" href="/downloads/jld-crm.apk">Download Android app</a>
+        <a class="btn" href="/downloads/jld-crm.apk?v=1.2">Download Android app (v1.2)</a>
         <p class="muted note">If the phone asks, allow installs from this browser, then open the downloaded file.</p>
         <ol>
             <li>Tap <strong>Download Android app</strong>.</li>

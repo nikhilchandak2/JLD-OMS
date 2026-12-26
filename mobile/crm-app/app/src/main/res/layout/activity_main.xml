@@ -1,22 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/jld_white"
-    android:orientation="vertical">
-
-    <View
-        android:id="@+id/statusBarScrim"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:background="@color/jld_primary" />
+    android:background="@color/jld_primary">
 
     <FrameLayout
         android:id="@+id/contentContainer"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="match_parent"
         android:background="@color/jld_white">
 
         <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -76,4 +68,4 @@
                 android:textColor="@color/jld_white" />
         </LinearLayout>
     </FrameLayout>
-</LinearLayout>
+</FrameLayout>

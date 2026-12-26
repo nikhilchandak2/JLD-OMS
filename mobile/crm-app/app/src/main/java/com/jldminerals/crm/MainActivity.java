@@ -13,7 +13,6 @@ import android.os.Message;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.View;
-import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
@@ -83,18 +82,16 @@ public class MainActivity extends AppCompatActivity {
         }
 
         View rootContainer = findViewById(R.id.rootContainer);
-        View statusBarScrim = findViewById(R.id.statusBarScrim);
         View contentContainer = findViewById(R.id.contentContainer);
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer, (view, windowInsets) -> {
             Insets bars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets statusFloor = windowInsets.getInsetsIgnoringVisibility(
+                    WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout());
             Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
 
-            ViewGroup.LayoutParams scrimParams = statusBarScrim.getLayoutParams();
-            if (scrimParams.height != bars.top) {
-                scrimParams.height = bars.top;
-                statusBarScrim.setLayoutParams(scrimParams);
-            }
+            int topInset = Math.max(bars.top, statusFloor.top);
+            rootContainer.setPadding(0, topInset, 0, 0);
             contentContainer.setPadding(
                     bars.left,
                     0,
