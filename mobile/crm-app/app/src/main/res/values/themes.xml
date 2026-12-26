@@ -4,8 +4,8 @@
         <item name="colorPrimary">@color/jld_primary</item>
         <item name="colorPrimaryDark">@color/jld_primary</item>
         <item name="colorAccent">@color/jld_secondary</item>
-        <item name="android:statusBarColor">@color/jld_primary</item>
-        <item name="android:navigationBarColor">@color/jld_white</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/jld_white</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
