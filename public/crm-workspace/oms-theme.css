@@ -87,6 +87,33 @@ tbody tr:hover { background: rgba(43, 35, 94, 0.02); }
 .emp-avatar { background: var(--oms-tint); color: var(--jld-primary); }
 .employee-metrics button:hover { border-color: var(--jld-primary); }
 
+/* Activity file attachment picker */
+.activity-attachments { gap: 8px; }
+.attach-picker { width: fit-content; cursor: pointer; }
+.attach-hint { font-size: .78rem; font-weight: 400; color: var(--muted); }
+.pending-files { display: grid; gap: 6px; }
+.pending-files:empty { display: none; }
+.pending-file {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #faf9fc;
+    font-size: .82rem;
+    font-weight: 500;
+}
+.pending-file > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.pending-file small { color: var(--muted); font-weight: 400; }
+
 /* Base typography & viewport safety (neutralizes design-system.css line-height inflation) */
 html, body {
     max-width: 100%;
