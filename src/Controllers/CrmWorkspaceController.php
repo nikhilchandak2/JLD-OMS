@@ -100,7 +100,7 @@ class CrmWorkspaceController
             $this->json(['error' => 'Another update was saved. Refresh and retry.'], 409);
             return;
         }
-        if (($cmd['action'] ?? '') === 'member' && is_array($cmd['values'] ?? null)) {
+        if (in_array($cmd['action'] ?? '', ['user', 'member'], true) && is_array($cmd['values'] ?? null)) {
             try {
                 $this->identity->syncMemberToOms($cmd['values'], (string)($ctx['user']['email'] ?? ''));
             } catch (\Throwable $e) {

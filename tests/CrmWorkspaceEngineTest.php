@@ -52,4 +52,95 @@ class CrmWorkspaceEngineTest extends TestCase
         self::assertNotEmpty($view['records']);
         self::assertContains('New lead', $view['settings']['stages']);
     }
+
+    public function testDealStageSyncAndAutomaticColdAfter30DaysInactivity(): void
+    {
+        $engine = new CrmWorkspaceEngine();
+        if (CrmWorkspaceEngine::nodeBinary() === null) {
+            self::markTestSkipped('Node.js is required for the CRM workspace engine.');
+        }
+
+        $state = $engine->emptyState();
+        $admin = [
+            'id' => 'admin-1',
+            'name' => 'Admin',
+            'email' => 'admin@example.test',
+            'role' => 'Administrator',
+            'active' => true,
+            'area' => '',
+        ];
+        $state['users'] = [$admin];
+
+        $cust = $engine->apply($state, $admin, [
+            'values' => [
+                'kind' => 'customer',
+                'title' => 'Morbi Clay Works',
+                'country' => 'India',
+                'area' => 'Gujarat',
+                'status' => 'Prospect',
+            ],
+        ], '2026-01-01T08:00:00.000Z');
+        $custId = $cust['id'];
+
+        // Manual "Cold" selection on an activity must be rejected
+        $rejected = false;
+        try {
+            $engine->apply($cust['state'], $admin, [
+                'values' => [
+                    'kind' => 'activity',
+                    'customer' => $custId,
+                    'activityType' => 'Call',
+                    'interaction' => '2026-01-05T10:00',
+                    'title' => 'Initial call',
+                    'outcome' => 'Cold',
+                ],
+            ], '2026-01-05T10:00:00.000Z');
+        } catch (\Throwable $e) {
+            $rejected = true;
+        }
+        self::assertTrue($rejected, 'Manually selecting Cold as activity Deal Stage must be rejected.');
+
+        // Selecting a valid Deal Stage syncs to the customer
+        $act = $engine->apply($cust['state'], $admin, [
+            'values' => [
+                'kind' => 'activity',
+                'customer' => $custId,
+                'activityType' => 'Visit',
+                'interaction' => '2026-01-05T10:00',
+                'title' => 'Delivered lab sample',
+                'outcome' => 'Sampling in process',
+            ],
+        ], '2026-01-05T10:00:00.000Z');
+
+        $findCust = static function (array $s, string $id): ?array {
+            foreach ($s['records'] as $r) {
+                if (($r['id'] ?? '') === $id) {
+                    return $r;
+                }
+            }
+            return null;
+        };
+        self::assertSame('Sampling in process', $findCust($act['state'], $custId)['dealStage'] ?? null);
+
+        // At 29 days of inactivity (2026-02-03), customer must NOT be Cold yet
+        $day29 = $engine->scheduledWork($act['state'], '2026-02-03T12:00:00.000Z');
+        self::assertSame('Sampling in process', $findCust($day29['state'], $custId)['dealStage'] ?? null);
+
+        // At 30 days of inactivity (2026-02-04), customer is automatically marked Cold
+        $day30 = $engine->scheduledWork($day29['state'], '2026-02-04T12:00:00.000Z');
+        self::assertSame('Cold', $findCust($day30['state'], $custId)['dealStage'] ?? null);
+
+        // Logging a fresh activity reactivates the customer out of Cold
+        $revived = $engine->apply($day30['state'], $admin, [
+            'values' => [
+                'kind' => 'activity',
+                'customer' => $custId,
+                'activityType' => 'Call',
+                'interaction' => '2026-02-10T11:00',
+                'title' => 'Re-engaged for trial',
+                'outcome' => 'Trials ongoing',
+            ],
+        ], '2026-02-10T11:00:00.000Z');
+        self::assertSame('Trials ongoing', $findCust($revived['state'], $custId)['dealStage'] ?? null);
+    }
 }

@@ -2,6 +2,8 @@ export const stages=["New lead","Contact initiated","Requirement understood","Sa
 export const relationships=["Not yet assessed","Excellent","Good","Okay","Bad"];
 export const conversions=["Not yet assessed","Very easy","Easy","Moderate","Difficult","Very difficult"];
 export const customerStates=["Prospect","Active opportunity","Trial customer","Regular customer","Dormant customer","Lost customer"];
+export const dealStages=["Contacted","Sampling in process","Trials ongoing","Active"];
+export const coldDealStage="Cold";
 export const supportTypes=["Technical support","Manager support","Director-level intervention support"];
 export const defaultAreas=["Gujarat","North India","Bangladesh","Saudi Arabia"];
 export const salesAreas=s=>s.settings.areas||defaultAreas;
@@ -139,8 +141,8 @@ export function commit(s,u,cmd,now=new Date().toISOString(),completionTask=null)
   if(t.kind==="task"&&t.completionActivity&&t.status==="Completed"||related&&t.followupActivity&&t.followedUpDue===t.due)return t.id;
   requireThat(t.version===cmd.version&&(related?dueFollowup(t,today):!["Completed","Cancelled"].includes(t.status)),"This follow-up changed. Reopen it.");
   const a=cmd.values||{};
-  requireThat(a.title?.trim()&&a.outcome?.trim()&&typeof a.interaction==="string"&&Number.isFinite(Date.parse(a.interaction))&&["Call","Visit","Meeting","Email","Other"].includes(a.activityType),"Enter the activity, interaction date, summary and outcome.");
-  const activityId=commit(s,u,{values:{kind:"activity",customer:t.customer,owner:u.id,title:a.title,activityType:a.activityType,interaction:a.interaction,outcome:a.outcome,linkedContact:a.linkedContact||"",...(related?{linked:t.id}:{task:t.id})}},now,t);
+  requireThat(a.title?.trim()&&a.outcome?.trim()&&typeof a.interaction==="string"&&Number.isFinite(Date.parse(a.interaction))&&["Call","Visit","Meeting","Email","Other"].includes(a.activityType),"Enter the activity, interaction date, summary and deal stage.");
+  const activityId=commit(s,u,{values:{kind:"activity",customer:t.customer,owner:u.id,title:a.title,activityType:a.activityType,interaction:a.interaction,outcome:a.outcome,feedback:a.feedback||"",linkedContact:a.linkedContact||"",...(related?{linked:t.id}:{task:t.id})}},now,t);
   if(related){
    const before={...t};Object.assign(t,{followedUpDue:t.due,followupActivity:activityId,updated:now,version:t.version+1});
    log(s,t,u,now,before,"Recorded activity for scheduled follow-up");return t.id;
@@ -195,7 +197,10 @@ export function commit(s,u,cmd,now=new Date().toISOString(),completionTask=null)
  }
  if(["support","quotation"].includes(kind)){r.followedUpDue=old?.followedUpDue||null;r.followupActivity=old?.followupActivity||null}
  if(kind==="support"){r.type||=supportTypes[0];requireThat(supportTypes.includes(r.type)||old?.type===r.type,"Choose a listed support request type.")}
- if(kind==="activity"){delete r.productionTypes;if(old?.productionTypes)r.productionTypes=old.productionTypes}
+ if(kind==="activity"){
+  delete r.productionTypes;if(old?.productionTypes)r.productionTypes=old.productionTypes;
+  if(r.outcome&&r.outcome!==old?.outcome)requireThat(dealStages.includes(r.outcome),"Choose a valid Deal Stage (Cold is applied automatically after 30 days of inactivity).");
+ }
  requireThat(r.title?.trim()&&r.title.length<=300,"Enter a title of up to 300 characters.");
  if(old){requireThat(old.customer===r.customer,"Linked customer cannot be changed.");requireThat(!old.archived||managed(u),"Archived record is read-only.")}
  if(r.grade)r.productId=s.settings.productIds?.[r.grade]||r.productId||null;
@@ -308,6 +313,13 @@ export function commit(s,u,cmd,now=new Date().toISOString(),completionTask=null)
  if(Object.keys(changes).length||r.newStage)requireThat(cmd.reason?.trim(),"Explain the rating or stage change.");
  if(Object.keys(changes).length)update(c,changes,cmd.reason);
  if(r.newStage){const o=record(s,r.oppChange);requireThat(o?.kind==="opportunity"&&s.settings.stages.includes(r.newStage),"Choose an opportunity and stage.");update(o,{stage:r.newStage,stageSince:now,reason:cmd.reason},cmd.reason)}}
+ if(kind==="activity"){
+  const c=record(s,r.customer);
+  if(c&&!c.archived){
+   const nextDealStage=dealStages.includes(r.outcome)?r.outcome:(!old&&c.dealStage===coldDealStage?"Contacted":null);
+   if(nextDealStage&&c.dealStage!==nextDealStage)update(c,{dealStage:nextDealStage},"Updated deal stage from activity");
+  }
+ }
  if(old&&kind==="task"&&(old.due!==r.due||["Snoozed","Rescheduled"].includes(r.status)))requireThat(cmd.reason?.trim(),"Give a reason for rescheduling.");
  if(kind==="draft"&&["Sent","Customer-confirmed"].includes(r.status))requireThat(r.evidence?.trim(),"Record the actual communication reference or customer confirmation.");
  if(old)Object.assign(old,r);else s.records.push(r);log(s,r,u,now,old?cmd._before:undefined,cmd.reason||(!old?"Created record":"Updated record"));
@@ -335,7 +347,22 @@ export function commit(s,u,cmd,now=new Date().toISOString(),completionTask=null)
 }
 export function apply(s,u,cmd,now){const copy=structuredClone(s);cmd={...cmd,_before:structuredClone(record(s,cmd.values?.id)||null)};const id=commit(copy,u,cmd,now);return {state:copy,id}}
 export function scheduledWork(s,now=new Date().toISOString()){
- const date=day(new Date(now),s.settings.timezone),clock=new Intl.DateTimeFormat("en-GB",{timeZone:s.settings.timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(now));const actor={id:"system"};let reminders=0,reports=0,reactivations=0;
+ const date=day(new Date(now),s.settings.timezone),clock=new Intl.DateTimeFormat("en-GB",{timeZone:s.settings.timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(now));const actor={id:"system"};let reminders=0,reports=0,reactivations=0,cold=0;
+ const coldCutoff=addDays(date,-30);
+ const lastActivityByCustomer=new Map();
+ for(const a of s.records){
+  if(a.kind!=="activity"||a.archived||!a.customer)continue;
+  const d=(a.interaction||a.created||"").slice(0,10);
+  if(d&&(!lastActivityByCustomer.has(a.customer)||d>lastActivityByCustomer.get(a.customer)))lastActivityByCustomer.set(a.customer,d);
+ }
+ for(const c of s.records){
+  if(c.kind!=="customer"||c.archived)continue;
+  const lastDate=lastActivityByCustomer.get(c.id)||(c.created||"").slice(0,10);
+  if(lastDate&&lastDate<=coldCutoff&&c.dealStage!==coldDealStage){
+   const before={...c};c.dealStage=coldDealStage;c.updated=now;c.version=(c.version||1)+1;
+   log(s,c,actor,now,before,"Marked Cold after 30 days of inactivity");cold++;
+  }
+ }
  for(const t of s.records.filter(r=>r.kind==="task"&&r.taskKey==="evaluation"&&!r.archived&&!["Completed","Cancelled"].includes(r.status)&&r.due<=date)){const sample=record(s,t.source);if(!sample||sample.archived||["Approved","Conditionally approved","Rejected","Retest required","Closed","Withdrawn"].includes(sample.status))continue;
  const elapsed=Math.round((Date.parse(date)-Date.parse(t.due))/86400000),cycle=addDays(t.due,Math.floor(elapsed/s.settings.interval)*s.settings.interval);if(t.reminderCycle===cycle)continue;
  const before={...t};t.reminderCycle=cycle;t.remindedAt=now;t.escalated=elapsed>=Number(s.settings.escalate);t.version++;t.updated=now;log(s,t,actor,now,before,t.escalated?"Overdue sample follow-up escalated":"In-app sample reminder available");reminders++}
@@ -347,5 +374,5 @@ export function scheduledWork(s,now=new Date().toISOString()){
  const history=feed.accounts?.[c.id];if(!history?.matched||!history.lastOrder||history.lastOrder>date)continue;const due=addDays(history.lastOrder,Number(c.reorderInterval||s.settings.reactivate));if(due>date)continue;
  if(s.records.some(t=>t.kind==="task"&&t.customer===c.id&&t.taskKey==="reactivation"&&(t.orderAnchor===history.lastOrder||!["Completed","Cancelled"].includes(t.status))))continue;
  const r={id:uuid(),kind:"task",customer:c.id,title:"Review customer reorder requirements",owner:c.owner,by:"system",due,status:"Open",taskKey:"reactivation",orderAnchor:history.lastOrder,created:now,updated:now,version:1};s.records.push(r);log(s,r,actor,now,null,"Verified order interval reached");reactivations++}}
- return {reminders,reports,reactivations}
+ return {reminders,reports,reactivations,cold}
 }
