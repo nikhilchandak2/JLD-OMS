@@ -1,209 +1,249 @@
 <?php
 /**
- * Training dataset for the CRM (TASK 11).
- * ~30 parties, ~60 deals across 7 stages, contacts, competitors, visits,
- * a forecast period, plus dormant and escalated accounts after the nightly job.
+ * Seeds (or clears) illustrative JLD Minerals CRM demo records in the CRM workspace ONLY.
+ * Does not touch OMS orders, dispatch, parties, products, accounts, or users tables.
  *
- * Usage: php scripts/seed_crm_demo.php --yes
- * Safe on a copy of the database. It does not truncate existing live data;
- * it only inserts labelled "Demo *" rows.
+ * Usage:
+ *   php scripts/seed_crm_demo.php          # insert/update demo CRM records mapped to real OMS users
+ *   php scripts/seed_crm_demo.php --clear  # remove only the seeded demo CRM records
  */
 
 require_once __DIR__ . '/../vendor/autoload.php';
 
-$dotenv = Dotenv\Dotenv::createImmutable(__DIR__ . '/..');
-$dotenv->safeLoad();
+use App\Core\Database;
+use App\Services\CrmWorkspaceEngine;
+use App\Services\CrmWorkspaceIdentity;
+use App\Services\CrmWorkspaceStore;
+
+$root = dirname(__DIR__);
+$dotenv = Dotenv\Dotenv::createImmutable($root);
+$dotenv->load();
 date_default_timezone_set($_ENV['APP_TIMEZONE'] ?? 'Asia/Kolkata');
 
-if (!in_array('--yes', $argv, true)) {
-    fwrite(STDERR, "Refusing to seed without --yes.\nUsage: php scripts/seed_crm_demo.php --yes\n");
-    exit(1);
-}
+$clear = in_array('--clear', $argv ?? [], true);
+$prefix = 'demo-seed-';
 
-use App\Core\Database;
-use App\Services\AccountContextService;
-use App\Services\AccountIssueService;
-use App\Services\CompetitorPositionService;
-use App\Services\CrmNightlyJobService;
-use App\Services\DealService;
-use App\Services\DealStageService;
-use App\Services\ForecastService;
-use App\Services\HandoffService;
-use App\Services\VisitService;
-
+$store = new CrmWorkspaceStore();
 $db = new Database();
-$adminRow = $db->fetch("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.name = 'admin' AND u.is_active = 1 ORDER BY u.id LIMIT 1");
-if ($adminRow === null) {
-    fwrite(STDERR, "No active admin user. Create one first.\n");
+
+if ($clear) {
+    $loaded = $store->load();
+    $db->beginTransaction();
+    try {
+        $stmt = $db->query('DELETE FROM crm_workspace_entries WHERE id LIKE ?', [$prefix . '%']);
+        $removed = $stmt->rowCount();
+        $db->query('INSERT INTO crm_workspace_revisions (revision) VALUES (?)', [$loaded['revision'] + 1]);
+        $db->commit();
+    } catch (\Throwable $e) {
+        $db->rollback();
+        fwrite(STDERR, "Failed to clear CRM demo data: " . $e->getMessage() . "\n");
+        exit(1);
+    }
+    $store->deleteFile($prefix . 'guide-file');
+    echo "Cleared {$removed} CRM demo entries (revision " . ($loaded['revision'] + 1) . ").\n";
+    exit(0);
+}
+
+$node = CrmWorkspaceEngine::nodeBinary();
+if ($node === null) {
+    fwrite(STDERR, "Node.js is required to generate CRM demo records.\n");
     exit(1);
 }
-$admin = ['id' => (int)$adminRow['id'], 'role' => 'admin'];
 
-$salesRow = $db->fetch("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.name = 'sales' AND u.is_active = 1 ORDER BY u.id LIMIT 1");
-$sales = $salesRow ? ['id' => (int)$salesRow['id'], 'role' => 'sales'] : $admin;
+$exportScript = $root . '/scripts/crm_demo_export.mjs';
+$proc = proc_open([$node, $exportScript], [
+    0 => ['pipe', 'r'],
+    1 => ['pipe', 'w'],
+    2 => ['pipe', 'w'],
+], $pipes, $root);
+if (!is_resource($proc)) {
+    fwrite(STDERR, "Could not start Node.js demo exporter.\n");
+    exit(1);
+}
+fclose($pipes[0]);
+$stdout = stream_get_contents($pipes[1]);
+$stderr = stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$exitCode = proc_close($proc);
+if ($exitCode !== 0 || !$stdout) {
+    fwrite(STDERR, "Demo export failed: " . trim((string)$stderr) . "\n");
+    exit(1);
+}
 
-$company = $db->fetch("SELECT id FROM companies WHERE status = 'active' ORDER BY id LIMIT 1");
-$companyId = $company ? (int)$company['id'] : null;
+$demo = json_decode($stdout, true);
+if (!is_array($demo) || empty($demo['records'])) {
+    fwrite(STDERR, "Invalid demo dataset.\n");
+    exit(1);
+}
 
-$deals = new DealService();
-$stages = new DealStageService();
-$visits = new VisitService();
-$competitors = new CompetitorPositionService();
-$issues = new AccountIssueService();
-$context = new AccountContextService();
-$forecasts = new ForecastService();
+$identity = new CrmWorkspaceIdentity();
+$loaded = $store->load();
+$before = $loaded['state'];
+$state = $identity->sync($before);
 
-$satisfy = static function (int $dealId, array $actor) use ($db, $stages): void {
-    $evaluation = $stages->evaluateExitCriteria($dealId);
-    $deal = $db->fetch('SELECT * FROM crm_deals WHERE id = ?', [$dealId]);
-    $captured = [];
-    foreach ($evaluation['criteria'] as $criterion) {
-        if ($criterion['satisfied']) {
-            continue;
-        }
-        switch ($criterion['field_key']) {
-            case 'decision_maker_contact':
-                $db->execute(
-                    "INSERT INTO crm_contacts (party_id, name, role, is_primary) VALUES (?, 'Purchase Head', 'purchase_manager', 1)",
-                    [(int)$deal['party_id']]
-                );
-                break;
-            case 'sample_sent':
-                $db->execute(
-                    "INSERT INTO crm_samples (party_id, deal_id, sample_type, status, request_date)
-                     VALUES (?, ?, 'J-11', 'sample_sent', CURDATE())",
-                    [(int)$deal['party_id'], $dealId]
-                );
-                break;
-            case 'credit_gate_cleared':
-                $db->execute('UPDATE parties SET credit_limit = 10000000 WHERE id = ?', [(int)$deal['party_id']]);
-                break;
-            case 'handoff_packet_transferred':
-                (new HandoffService())->create([
-                    'packet_type' => HandoffService::TYPE_SALES_TO_DISPATCH,
-                    'deal_id' => $dealId,
-                    'payload' => [
-                        'grades' => [['grade_code' => 'J-11', 'spec' => '12mm body']],
-                        'quantity_tonnes' => 40,
-                        'packing' => '50 kg bags',
-                        'delivery_timeline' => 'Within 7 days of PO',
-                        'delivery_terms' => 'ex_works',
-                        'special_handling_notes' => 'None',
-                    ],
-                ], $actor);
-                break;
-            default:
-                $captured[$criterion['field_key']] = 'demo value';
-        }
+$activeUsers = array_values(array_filter($state['users'], static fn(array $u): bool => !empty($u['active'])));
+if ($activeUsers === []) {
+    fwrite(STDERR, "No active OMS users with CRM access found.\n");
+    exit(1);
+}
+
+$admins = array_values(array_filter($activeUsers, static fn(array $u): bool => in_array($u['role'] ?? '', ['Administrator', 'Management'], true)));
+$sales = array_values(array_filter($activeUsers, static fn(array $u): bool => in_array($u['role'] ?? '', ['Sales', 'Sales manager'], true)));
+$tech = array_values(array_filter($activeUsers, static fn(array $u): bool => ($u['role'] ?? '') === 'Technical'));
+
+$primaryAdmin = $admins[0] ?? $activeUsers[0];
+$salesPool = $sales !== [] ? $sales : [$primaryAdmin];
+$managerUser = $admins[0] ?? $salesPool[0];
+$techUser = $tech[0] ?? null;
+
+// Map each demo customer to a real sales user round-robin so every sales/marketing login sees demo data.
+$customerOwner = [];
+$customerArea = [];
+$customerIds = [];
+$idx = 0;
+foreach ($demo['records'] as $rec) {
+    if (($rec['kind'] ?? '') === 'customer') {
+        $oldId = (string)$rec['id'];
+        $assigned = $salesPool[$idx % count($salesPool)];
+        $customerOwner[$oldId] = $assigned['id'];
+        $customerArea[$oldId] = !empty($assigned['area']) ? (string)$assigned['area'] : ((string)($rec['area'] ?? 'Gujarat'));
+        $customerIds[$oldId] = $prefix . $oldId;
+        $idx++;
     }
-    if ($captured !== []) {
-        $stages->saveCriteriaValues($dealId, $captured, $actor);
+}
+
+// Build complete ID map so all cross-references (customer, opportunity, source, linked, record) stay valid.
+$idMap = [];
+foreach ($demo['records'] as $rec) {
+    $oldId = (string)$rec['id'];
+    $idMap[$oldId] = $prefix . $oldId;
+}
+
+$mapUser = static function (?string $oldUser, ?string $oldCustomerId) use ($customerOwner, $primaryAdmin, $managerUser, $techUser, $salesPool): string {
+    if ($oldCustomerId !== null && isset($customerOwner[$oldCustomerId])) {
+        if ($oldUser === 'demo-admin') {
+            return $primaryAdmin['id'];
+        }
+        if ($oldUser === 'demo-manager') {
+            return $managerUser['id'];
+        }
+        if ($oldUser === 'demo-tech' && $techUser !== null) {
+            return $techUser['id'];
+        }
+        return $customerOwner[$oldCustomerId];
     }
+    return match ($oldUser) {
+        'demo-admin' => $primaryAdmin['id'],
+        'demo-manager' => $managerUser['id'],
+        'demo-tech' => $techUser['id'] ?? $primaryAdmin['id'],
+        'demo-sales2' => $salesPool[1 % count($salesPool)]['id'],
+        'demo-north' => $salesPool[2 % count($salesPool)]['id'],
+        default => $salesPool[0]['id'],
+    };
 };
 
-$advanceTo = static function (int $dealId, int $stage, array $actor) use ($stages, $satisfy): void {
-    $deal = ['stage' => 1];
-    while ((int)$deal['stage'] < $stage) {
-        $satisfy($dealId, $actor);
-        $deal = $stages->advance($dealId, $actor);
+// Keep any existing real records; replace only previously seeded demo-seed-* records.
+$existingRealRecords = array_values(array_filter(
+    $state['records'] ?? [],
+    static fn(array $r): bool => !str_starts_with((string)($r['id'] ?? ''), $prefix)
+));
+$existingRealFiles = array_values(array_filter(
+    $state['files'] ?? [],
+    static fn(array $f): bool => !str_starts_with((string)($f['id'] ?? ''), $prefix)
+));
+
+$seededRecords = [];
+foreach ($demo['records'] as $rec) {
+    $oldId = (string)$rec['id'];
+    $kind = (string)($rec['kind'] ?? '');
+    $oldCust = $kind === 'customer' ? $oldId : (isset($rec['customer']) ? (string)$rec['customer'] : null);
+
+    $rec['id'] = $idMap[$oldId];
+    $rec['demoSeed'] = true;
+
+    if ($kind === 'customer') {
+        $ownerId = $customerOwner[$oldId];
+        $rec['owner'] = $ownerId;
+        $rec['by'] = $primaryAdmin['id'];
+        $rec['area'] = $customerArea[$oldId];
+        $collabs = [];
+        if ($techUser !== null && !empty($rec['collaborators'])) {
+            $collabs[] = $techUser['id'];
+        }
+        $rec['collaborators'] = $collabs;
+    } elseif ($kind === 'document') {
+        $rec['owner'] = $primaryAdmin['id'];
+        $rec['by'] = $primaryAdmin['id'];
+        $rec['audience'] = ['Sales', 'Sales manager', 'Technical', 'Management', 'Administrator'];
+    } else {
+        $rec['owner'] = $mapUser(isset($rec['owner']) ? (string)$rec['owner'] : null, $oldCust);
+        $rec['by'] = $mapUser(isset($rec['by']) ? (string)$rec['by'] : null, $oldCust);
+        if (!empty($rec['assignedBy'])) {
+            $rec['assignedBy'] = $mapUser((string)$rec['assignedBy'], $oldCust);
+        }
     }
-};
 
-$partyIds = [];
-for ($i = 1; $i <= 30; $i++) {
-    $suffix = bin2hex(random_bytes(3));
-    $db->execute(
-        "INSERT INTO parties (name, contact_person, phone, email, address, is_active, credit_limit, assigned_sales_owner)
-         VALUES (?, 'Demo Contact', ?, ?, 'Demo address', 1, 500000, ?)",
-        [
-            sprintf('Demo Tile Co %02d', $i),
-            '98' . str_pad((string)$i, 8, '0', STR_PAD_LEFT),
-            "demo{$suffix}@example.test",
-            $sales['id'],
-        ]
-    );
-    $partyIds[] = (int)$db->lastInsertId();
-}
-
-$grades = ['J-11', 'JJN-1', 'J-8'];
-$targets = [];
-for ($stage = 1; $stage <= 7; $stage++) {
-    for ($n = 0; $n < ($stage === 1 ? 12 : 8); $n++) {
-        $targets[] = $stage;
+    foreach (['customer', 'opportunity', 'source', 'linked'] as $refField) {
+        if (!empty($rec[$refField]) && isset($idMap[(string)$rec[$refField]])) {
+            $rec[$refField] = $idMap[(string)$rec[$refField]];
+        }
     }
-}
-$targets = array_slice($targets, 0, 60);
 
-foreach ($targets as $idx => $stage) {
-    $partyId = $partyIds[$idx % 30];
-    $deal = $deals->captureInquiry([
-        'party_id' => $partyId,
-        'company_id' => $companyId,
-        'source' => 'whatsapp',
-        'grades' => $grades[$idx % 3],
-        'indicative_quantity_tonnes' => 20 + ($idx % 15),
-        'inquiry_date' => '2026-01-05',
-        'value' => 25000 + ($idx * 500),
-        'owner_user_id' => $sales['id'],
-        'title' => 'Demo deal ' . ($idx + 1),
-    ], $admin);
-    $dealId = (int)$deal['id'];
-    if ($stage > 1) {
-        $advanceTo($dealId, $stage, $admin);
-    }
+    $seededRecords[] = $rec;
 }
 
-foreach (array_slice($partyIds, 0, 20) as $i => $partyId) {
-    $db->execute(
-        "INSERT INTO crm_contacts (party_id, name, role, is_primary, influence_level, relationship_strength)
-         VALUES (?, ?, 'purchase_manager', 1, 'decision_maker', 'strong')",
-        [$partyId, 'Demo Buyer ' . ($i + 1)]
-    );
-    $context->upsertContext($partyId, [
-        'production_capacity_note' => 'Two lines, ~8,000 m2/day.',
-        'seasonality_note' => 'Q1 slow; monsoon slows dispatches.',
-    ], $admin);
-    $competitors->record($partyId, [
-        'competitor_name' => $i % 2 === 0 ? 'Kajaria' : 'Somany',
-        'intelligence_type' => 'reported',
-        'reason_code' => 'price',
-        'estimated_share_pct' => 30 + ($i % 20),
-        'grade_code' => 'J-11',
-    ], $admin);
-    $issues->create($partyId, [
-        'issue_type' => 'quality_complaint',
-        'description' => 'Demo shade variation on last lot.',
-        'raised_on' => '2026-07-01',
-    ], $admin);
-    $visits->log([
-        'party_id' => $partyId,
-        'visit_date' => '2026-07-15',
-        'next_planned_touchpoint' => '2026-08-20',
-        'outcome' => 'Demo visit. Follow up on trial.',
-    ], $sales);
+$seededFiles = [];
+foreach ($demo['files'] ?? [] as $file) {
+    $newFileId = $prefix . preg_replace('/^demo-/', '', (string)$file['id']);
+    $oldRecord = (string)($file['record'] ?? '');
+    $file['id'] = $newFileId;
+    $file['record'] = $idMap[$oldRecord] ?? ($prefix . $oldRecord);
+    $file['by'] = $primaryAdmin['id'];
+    $content = "JLD Minerals - Field Visit Training Notes (Demo Document)\n\n"
+        . "1. Confirm customer kiln type, clay grade, and monthly consumption.\n"
+        . "2. Record sample dispatch reference and target lab evaluation date.\n"
+        . "3. Log visit outcome and next follow-up task before leaving the plant.\n";
+    file_put_contents($store->filePath($newFileId), $content);
+    $file['size'] = strlen($content);
+    $seededFiles[] = $file;
 }
 
-$ym = (new DateTimeImmutable('now', new DateTimeZone('Asia/Kolkata')))->format('Y-m');
-try {
-    $period = $forecasts->openPeriod($ym, $admin);
-} catch (Throwable $e) {
-    $period = null;
-}
-if ($period) {
-    foreach (array_slice($partyIds, 0, 10) as $partyId) {
-        $forecasts->savePartyLines((int)$period['id'], $partyId, [
-            ['grade_code' => 'J-11', 'qty_low_tonnes' => 10, 'qty_high_tonnes' => 14],
-        ], $admin);
+$state['records'] = array_merge($existingRealRecords, $seededRecords);
+$state['files'] = array_merge($existingRealFiles, $seededFiles);
+
+// Merge demo production types & clay grades into settings without overwriting existing custom items.
+$existingTypes = $state['settings']['types'] ?? [];
+foreach ($demo['settings']['types'] ?? [] as $t) {
+    if (!in_array($t, $existingTypes, true)) {
+        $existingTypes[] = $t;
     }
 }
+$state['settings']['types'] = $existingTypes;
 
-$asOf = (new DateTimeImmutable('now', new DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
-$nightly = (new CrmNightlyJobService())->run($asOf);
+$existingProducts = $state['settings']['products'] ?? [];
+foreach ($demo['settings']['products'] ?? [] as $p) {
+    if (!in_array($p, $existingProducts, true)) {
+        $existingProducts[] = $p;
+    }
+}
+$state['settings']['products'] = $existingProducts;
 
-echo json_encode([
-    'parties' => count($partyIds),
-    'deals' => 60,
-    'nightly' => $nightly['status'] ?? null,
-    'pipeline_deals' => $nightly['pipeline_deals'] ?? null,
-    'dormancy_signals' => $nightly['signals'] ?? null,
-], JSON_PRETTY_PRINT) . "\n";
+if (!$store->persist($state, $loaded['revision'], $before)) {
+    fwrite(STDERR, "Workspace changed concurrently; rerun the seeder.\n");
+    exit(1);
+}
+
+$counts = [];
+foreach ($seededRecords as $r) {
+    $k = (string)($r['kind'] ?? 'other');
+    $counts[$k] = ($counts[$k] ?? 0) + 1;
+}
+ksort($counts);
+
+echo "Seeded " . count($seededRecords) . " CRM demo records (revision " . ($loaded['revision'] + 1) . ") across " . count($salesPool) . " sales/owner account(s):\n";
+foreach ($counts as $k => $n) {
+    echo "  - {$k}: {$n}\n";
+}
+echo "Library files seeded: " . count($seededFiles) . "\n";
+echo "To remove only demo data later: php scripts/seed_crm_demo.php --clear\n";
