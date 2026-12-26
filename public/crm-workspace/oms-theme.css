@@ -86,3 +86,473 @@ tbody tr:hover { background: rgba(43, 35, 94, 0.02); }
 .standing > b { color: var(--jld-primary); }
 .emp-avatar { background: var(--oms-tint); color: var(--jld-primary); }
 .employee-metrics button:hover { border-color: var(--jld-primary); }
+
+/* Base typography & viewport safety (neutralizes design-system.css line-height inflation) */
+html, body {
+    max-width: 100%;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+body {
+    line-height: 1.3;
+}
+#app, .main {
+    min-width: 0;
+    max-width: 100%;
+}
+.workspace-switch {
+    text-decoration: none;
+}
+.tabs {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+    display: none;
+}
+.table-scroll {
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+}
+
+/* Tablet & mobile drawer adjustments (<= 830px) */
+@media (max-width: 830px) {
+    .main {
+        margin-left: 0;
+        width: 100%;
+    }
+    .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 12;
+        width: 100%;
+        max-width: 100%;
+    }
+    .sidebar {
+        width: min(272px, 84vw);
+        max-width: 100vw;
+        height: 100dvh;
+        overflow: hidden;
+    }
+    .sidebar .brand {
+        height: 62px;
+        padding: 0 16px;
+        font-size: 1.25rem;
+    }
+    .sidebar nav {
+        padding: 6px 10px 12px;
+        -webkit-overflow-scrolling: touch;
+    }
+    .sidebar .navgroup {
+        margin-bottom: 14px;
+    }
+    .sidebar .navlabel {
+        margin: 8px 10px 6px;
+    }
+    .sidebar .navitem {
+        min-height: 36px;
+        padding: 7px 10px;
+    }
+    .sidebar .side-footer {
+        display: grid;
+        gap: 6px;
+        padding: 10px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+        flex-shrink: 0;
+    }
+    .sidebar .workspace-switch {
+        padding: 8px 9px;
+    }
+    .sidebar .identity {
+        padding: 6px 2px 2px;
+    }
+}
+
+/* Mobile portrait view & alignments (<= 640px) */
+@media (max-width: 640px) {
+    .topbar {
+        padding: 0 10px 0 8px;
+        height: 54px;
+        gap: 6px;
+    }
+    .mobile-menu {
+        flex: 0 0 34px;
+        width: 34px;
+        height: 34px;
+    }
+    .breadcrumb {
+        flex: 1 1 0;
+        min-width: 0;
+        margin-right: 0;
+        gap: 0;
+        overflow: hidden;
+    }
+    .breadcrumb .crumb-brand,
+    .breadcrumb .crumb-workspace,
+    .breadcrumb .icon {
+        display: none;
+    }
+    .breadcrumb strong {
+        display: block;
+        width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: .92rem;
+        font-weight: 650;
+        line-height: 1.25;
+    }
+    .toptools {
+        flex: 0 0 auto;
+        gap: 4px;
+    }
+    .head-log {
+        font-size: .74rem;
+        min-height: 31px;
+        padding: 5px 9px;
+        gap: 4px;
+    }
+    .search-top,
+    .bell {
+        width: 32px;
+        height: 32px;
+        flex: 0 0 32px;
+    }
+
+    .content {
+        padding: 12px 12px calc(28px + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* Hero & Overview dashboard */
+    .hero {
+        padding: 18px 16px;
+        min-height: 128px;
+    }
+    .hero-text {
+        max-width: 100%;
+    }
+    .hero h1 {
+        font-size: 1.65rem;
+        margin: 8px 0 6px;
+    }
+    .hero p {
+        max-width: 85%;
+        font-size: .82rem;
+        line-height: 1.45;
+    }
+    .hero .mineral {
+        right: -10%;
+        width: 44%;
+        opacity: .28;
+        pointer-events: none;
+    }
+    .dashboard-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin: 12px 0 2px;
+    }
+    .dashboard-actions:has(> :only-child) {
+        grid-template-columns: 1fr;
+    }
+    .dashboard-actions .btn {
+        width: 100%;
+        min-height: 38px;
+        padding: 7px 10px;
+        white-space: normal;
+        text-align: center;
+        line-height: 1.2;
+        font-size: .78rem;
+    }
+
+    .section-head {
+        margin: 16px 0 10px;
+        align-items: center;
+        gap: 8px;
+    }
+    .section-head .controls {
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .section-head .controls .select-btn,
+    .section-head .controls .btn {
+        flex: 1 1 auto;
+        min-height: 34px;
+        font-size: .78rem;
+    }
+
+    /* KPI cards & charts */
+    .metrics {
+        gap: 9px;
+    }
+    .metric {
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+    .metric-head {
+        font-size: .77rem;
+        line-height: 1.25;
+        gap: 7px;
+    }
+    .metric-data {
+        margin: 8px 0 4px;
+        gap: 6px;
+    }
+    .metric-data > b {
+        font-size: 1.75rem;
+    }
+    .spark {
+        width: 42%;
+        max-width: 68px;
+        height: 26px;
+    }
+    .chart-legend {
+        flex-wrap: wrap;
+        gap: 8px 14px;
+    }
+    .insight-grid {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    /* Page header, tabs & quick actions */
+    .page-head {
+        margin: 4px 0 14px;
+        gap: 10px;
+        align-items: flex-start;
+    }
+    .page-head > div {
+        min-width: 0;
+        flex: 1 1 100%;
+    }
+    .page-head h1 {
+        font-size: 1.55rem;
+        line-height: 1.18;
+        overflow-wrap: anywhere;
+    }
+    .page-head p {
+        font-size: .83rem;
+        margin-top: 5px;
+    }
+    .tabs {
+        gap: 16px;
+        margin: 10px 0 14px;
+    }
+    .tabs button {
+        padding: 9px 2px 10px;
+        font-size: .83rem;
+        flex: 0 0 auto;
+    }
+    .quick-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin: 12px 0;
+    }
+    .quick-row .btn {
+        width: 100%;
+        justify-content: flex-start;
+        padding: 8px 10px;
+        min-height: 36px;
+        font-size: .78rem;
+        white-space: normal;
+        text-align: left;
+        line-height: 1.2;
+    }
+
+    /* Panels, headers & item rows (fixes Administration badge overlap) */
+    .panel {
+        padding: 14px;
+    }
+    .list-panel {
+        padding: 0;
+    }
+    .panel-head {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .panel-head h2 {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+    div.item-row {
+        flex-wrap: wrap;
+        align-items: center;
+        row-gap: 6px;
+        column-gap: 10px;
+        padding: 12px 0;
+    }
+    div.item-row > .item-text {
+        flex: 1 1 calc(100% - 54px);
+        min-width: 140px;
+    }
+    .item-row .item-text strong,
+    .item-row .item-text small {
+        overflow-wrap: anywhere;
+    }
+    div.item-row > .badge,
+    div.item-row > .text-btn,
+    div.item-row > .btn {
+        flex: 0 0 auto;
+    }
+    div.item-row:has(> .avatar) > .badge {
+        margin-left: 44px;
+    }
+
+    /* Tables & toolbars */
+    .list-panel .table-toolbar {
+        padding: 12px;
+        gap: 8px;
+    }
+    .table-toolbar .controls {
+        width: 100%;
+        gap: 6px;
+    }
+    .table-toolbar .controls .btn {
+        flex: 1 1 auto;
+        padding: 6px 8px;
+        font-size: .77rem;
+    }
+    .table-info {
+        padding: 10px 12px;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+    }
+    .table-info label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-left: auto;
+    }
+    .table-info select {
+        width: auto;
+        max-width: 165px;
+        padding: 4px 24px 4px 6px;
+    }
+    th, td {
+        padding: 10px 10px;
+        font-size: .8rem;
+    }
+    .pagination {
+        padding: 10px 12px;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    /* Employee performance, Team progress & Daily reports */
+    .employee-selects {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 10px;
+        width: 100%;
+    }
+    .employee-selects label,
+    .employee-selects select,
+    .board-select,
+    .board-select select {
+        width: 100%;
+        min-width: 0;
+    }
+    .employee-metrics {
+        gap: 8px;
+    }
+    .employee-metrics button {
+        padding: 12px;
+        gap: 6px;
+    }
+    .employee-metrics b {
+        font-size: 1.65rem;
+    }
+    .league {
+        padding: 16px;
+        gap: 12px;
+    }
+    .league h2 {
+        font-size: 1.6rem;
+    }
+    .board-tabs {
+        gap: 6px;
+    }
+    .board-tabs button {
+        font-size: .78rem;
+        padding: 6px 11px;
+    }
+    .report-controls {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 10px;
+        align-items: stretch;
+    }
+    .report-controls label {
+        min-width: 0;
+        width: 100%;
+    }
+    .report-controls .badge {
+        justify-self: start;
+    }
+
+    /* Record facts & files */
+    .facts {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+
+    /* Modals & forms (prevent mobile input auto-zoom) */
+    .shade {
+        padding: 10px;
+    }
+    .dialog {
+        width: 100%;
+        max-height: calc(100dvh - 20px);
+        border-radius: 10px;
+    }
+    .dialog > header {
+        padding: 13px 15px;
+    }
+    .modal-body {
+        padding: 14px 15px 18px;
+        -webkit-overflow-scrolling: touch;
+    }
+    .field input,
+    .field select,
+    .field textarea,
+    .searchbox input,
+    .report-controls input,
+    .report-controls select,
+    .employee-selects select,
+    .board-select select {
+        font-size: 16px;
+    }
+    .form-foot {
+        justify-content: stretch;
+        gap: 8px;
+    }
+    .form-foot .btn {
+        flex: 1 1 auto;
+    }
+
+    /* New assignment toast/popup */
+    #taskPopup {
+        left: 12px;
+        right: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        width: auto;
+        max-width: none;
+        max-height: 42dvh;
+        overflow-y: auto;
+        padding: 12px 14px;
+    }
+    #taskPopup p {
+        font-size: .86rem;
+        margin: 5px 0;
+        line-height: 1.35;
+    }
+    #taskPopup .primary {
+        margin-top: 10px;
+        width: 100%;
+    }
+}
