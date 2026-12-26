@@ -6,6 +6,7 @@ use App\Services\AuthService;
 use App\Services\CrmWorkspaceEngine;
 use App\Services\CrmWorkspaceIdentity;
 use App\Services\CrmWorkspaceStore;
+use App\Services\GoogleAuthService;
 use App\Middleware\CsrfMiddleware;
 
 class CrmWorkspaceController
@@ -29,10 +30,16 @@ class CrmWorkspaceController
         if ($ctx === null) {
             return;
         }
+        $google = new GoogleAuthService();
         $this->json([
             'state' => $this->engine->view($ctx['state'], $ctx['user']),
             'user' => $this->cleanUser($ctx['user']),
             'csrf' => CsrfMiddleware::getToken(),
+            'googleAuth' => [
+                'configured' => $google->isConfigured(),
+                'domains' => $google->allowedDomains(),
+                'redirectUri' => $google->redirectUri(),
+            ],
         ]);
     }
 
@@ -92,6 +99,13 @@ class CrmWorkspaceController
             }
             $this->json(['error' => 'Another update was saved. Refresh and retry.'], 409);
             return;
+        }
+        if (($cmd['action'] ?? '') === 'member' && is_array($cmd['values'] ?? null)) {
+            try {
+                $this->identity->syncMemberToOms($cmd['values'], (string)($ctx['user']['email'] ?? ''));
+            } catch (\Throwable $e) {
+                // Keep CRM member change even if OMS user sync hits a transient DB constraint
+            }
         }
         $this->json([
             'id' => $result['id'] ?? null,

@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Services\AuthService;
+use App\Services\GoogleAuthService;
 
 class AuthController
 {
@@ -200,6 +201,123 @@ class AuthController
                 'error' => 'Invalid or expired reset token'
             ]);
         }
+    }
+
+    public function googleRedirect(): void
+    {
+        $google = new GoogleAuthService();
+        $isApp = (($_GET['app'] ?? '') === '1')
+            || str_contains((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 'JLDCrmApp');
+        $defaultRedirect = $isApp ? '/crm' : '';
+        $redirect = $google->sanitizeRedirect((string)($_GET['redirect'] ?? ''), $defaultRedirect ?: '/crm');
+
+        if (!$google->isConfigured()) {
+            $this->failGoogleLogin('Google Sign-In is not configured on this server yet.', $redirect, $isApp);
+            return;
+        }
+
+        try {
+            $url = $google->buildAuthorizationUrl($redirect, $isApp);
+            header('Location: ' . $url);
+            exit;
+        } catch (\Throwable $e) {
+            $this->failGoogleLogin($e->getMessage(), $redirect, $isApp);
+        }
+    }
+
+    public function googleCallback(): void
+    {
+        $google = new GoogleAuthService();
+        $oauthError = trim((string)($_GET['error'] ?? ''));
+        if ($oauthError !== '') {
+            $msg = $oauthError === 'access_denied'
+                ? 'Google sign-in was cancelled.'
+                : ('Google sign-in failed: ' . $oauthError);
+            $this->failGoogleLogin($msg, '/crm', false);
+            return;
+        }
+
+        $code = trim((string)($_GET['code'] ?? ''));
+        $state = trim((string)($_GET['state'] ?? ''));
+
+        try {
+            $verified = $google->verifyCallback($code, $state);
+        } catch (\Throwable $e) {
+            $this->failGoogleLogin($e->getMessage(), '/crm', false);
+            return;
+        }
+
+        $isApp = !empty($verified['app']);
+        $redirect = (string)$verified['redirect'];
+
+        if ($isApp) {
+            // Validate OMS user exists & is active before issuing app exchange token
+            $probe = $this->authService->canLoginByVerifiedEmail($verified['email']);
+            if (!$probe['success']) {
+                $this->failGoogleLogin((string)$probe['message'], $redirect, true);
+                return;
+            }
+            $exchangeToken = $google->createAppExchangeToken($verified['email'], $redirect);
+            header('Location: jldcrm://auth?token=' . urlencode($exchangeToken));
+            exit;
+        }
+
+        $result = $this->authService->loginByVerifiedEmail($verified['email']);
+        if (!$result['success']) {
+            $this->failGoogleLogin((string)$result['message'], $redirect, false);
+            return;
+        }
+
+        $target = $this->resolvePostLoginRedirect($redirect, (string)($result['user']['role'] ?? ''));
+        header('Location: ' . $target);
+        exit;
+    }
+
+    public function googleAppExchange(): void
+    {
+        $google = new GoogleAuthService();
+        $token = trim((string)($_GET['token'] ?? ''));
+        $payload = $google->consumeAppExchangeToken($token);
+        if (!$payload) {
+            $this->failGoogleLogin('Google sign-in link expired. Please tap Continue with Google again.', '/crm', false);
+            return;
+        }
+
+        $result = $this->authService->loginByVerifiedEmail($payload['email']);
+        if (!$result['success']) {
+            $this->failGoogleLogin((string)$result['message'], $payload['redirect'], false);
+            return;
+        }
+
+        header('Location: ' . $payload['redirect']);
+        exit;
+    }
+
+    private function resolvePostLoginRedirect(string $requested, string $role): string
+    {
+        if ($requested !== '' && $requested !== '/' && str_starts_with($requested, '/')) {
+            return $requested;
+        }
+        return match ($role) {
+            'admin' => '/dashboard',
+            'accounts' => '/admin/outstanding',
+            'dispatch' => '/dispatch',
+            'operator' => '/vehicles',
+            'crm', 'sales', 'marketing', 'technical' => '/crm',
+            default => '/orders',
+        };
+    }
+
+    private function failGoogleLogin(string $message, string $redirect, bool $isApp): void
+    {
+        if ($isApp) {
+            header('Location: jldcrm://auth?error=' . urlencode($message));
+            exit;
+        }
+        $_SESSION['google_login_error'] = $message;
+        $qs = $redirect !== '' ? ('?redirect=' . urlencode($redirect)) : '';
+        header('Location: /login' . $qs);
+        exit;
     }
 }
 

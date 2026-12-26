@@ -31,9 +31,18 @@ class WebController
             return;
         }
         
+        $google = new \App\Services\GoogleAuthService();
+        $googleError = (string)($_SESSION['google_login_error'] ?? ($_GET['error'] ?? ''));
+        unset($_SESSION['google_login_error']);
+        $redirect = $google->sanitizeRedirect((string)($_GET['redirect'] ?? ''), '');
+
         $this->renderTemplate('login', [
             'title' => 'Login',
-            'csrf_token' => CsrfMiddleware::getToken()
+            'csrf_token' => CsrfMiddleware::getToken(),
+            'google_enabled' => $google->isConfigured(),
+            'google_domains' => $google->allowedDomains(),
+            'google_error' => $googleError,
+            'redirect' => $redirect,
         ]);
     }
     

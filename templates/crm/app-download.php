@@ -29,14 +29,14 @@
     <div class="card">
         <div class="mark">JLD</div>
         <h1>JLD CRM</h1>
-        <p>Sales workspace for the sales and marketing team. Install this Android app, then sign in with your OMS email and password.</p>
-        <a class="btn" href="/downloads/jld-crm.apk?v=1.2">Download Android app (v1.2)</a>
+        <p>Sales workspace for the sales and marketing team. Install this Android app, then sign in with your @jldminerals.com Google account or OMS password.</p>
+        <a class="btn" href="/downloads/jld-crm.apk?v=1.3">Download Android app (v1.3)</a>
         <p class="muted note">If the phone asks, allow installs from this browser, then open the downloaded file.</p>
         <ol>
             <li>Tap <strong>Download Android app</strong>.</li>
             <li>Open the downloaded <strong>jld-crm.apk</strong> file.</li>
             <li>Allow installation if Android asks.</li>
-            <li>Open <strong>JLD CRM</strong> and sign in with your OMS login.</li>
+            <li>Open <strong>JLD CRM</strong> and tap <strong>Continue with Google</strong> (or use your OMS login).</li>
         </ol>
         <p class="muted note">Use the same login as OMS. Sales and marketing accounts open the sales workspace after sign-in.</p>
         <div class="bar"></div>

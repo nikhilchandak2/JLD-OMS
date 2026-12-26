@@ -64,6 +64,53 @@ class AuthService
             ]
         ];
     }
+
+    /**
+     * Checks whether a verified Google email corresponds to an active OMS user without creating a session.
+     */
+    public function canLoginByVerifiedEmail(string $email): array
+    {
+        $email = strtolower(trim($email));
+        $user = $this->resolveUserForLogin($email);
+        if (!$user) {
+            return [
+                'success' => false,
+                'message' => "No JLD OMS account found for {$email}. Ask an administrator to add your email in CRM → Administration → Members."
+            ];
+        }
+        if (!$user['is_active']) {
+            return ['success' => false, 'message' => 'Account is disabled'];
+        }
+        return ['success' => true, 'user' => $user];
+    }
+
+    /**
+     * Authenticates a user whose email has already been verified server-side by Google OAuth/OIDC.
+     */
+    public function loginByVerifiedEmail(string $email): array
+    {
+        $check = $this->canLoginByVerifiedEmail($email);
+        if (!$check['success']) {
+            return $check;
+        }
+
+        $email = strtolower(trim($email));
+        $user = $check['user'];
+        $user = $this->upgradeUserEmailIfNeeded($user, $email);
+        $this->resetFailedAttempts($user['id']);
+        $this->createSession($user);
+
+        return [
+            'success' => true,
+            'message' => 'Login successful',
+            'user' => [
+                'id' => $user['id'],
+                'email' => $user['email'],
+                'name' => $user['name'],
+                'role' => $user['role_name']
+            ]
+        ];
+    }
     
     public function logout(): bool
     {

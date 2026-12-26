@@ -40,6 +40,12 @@ class CrmWorkspaceIdentity
         );
     }
 
+    /** Emails of non-human service accounts that should never appear in Sales Workspace member lists. */
+    private const EXCLUDED_SYSTEM_EMAILS = [
+        'system@jldminerals.com',
+        'system@example.com',
+    ];
+
     public function mapRole(string $omsRole): ?string
     {
         return match ($omsRole) {
@@ -51,22 +57,85 @@ class CrmWorkspaceIdentity
         };
     }
 
+    public function mapCrmRoleToOms(string $crmRole): string
+    {
+        return match ($crmRole) {
+            'Administrator' => 'admin',
+            'Management' => 'crm',
+            'Technical' => 'technical',
+            default => 'sales',
+        };
+    }
+
+    /**
+     * Ensures an individual added or updated in CRM → Administration → Members exists in OMS `users`
+     * so they can sign in immediately with Google Workspace (@jldminerals.com).
+     */
+    public function syncMemberToOms(array $values, ?string $actorEmail = null): void
+    {
+        $email = strtolower(trim((string)($values['email'] ?? '')));
+        $name = trim((string)($values['name'] ?? ''));
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $name === '') {
+            return;
+        }
+        if (in_array($email, self::EXCLUDED_SYSTEM_EMAILS, true)) {
+            return;
+        }
+
+        $crmRole = trim((string)($values['role'] ?? 'Sales'));
+        $omsRoleName = $this->mapCrmRoleToOms($crmRole);
+        $roleRow = $this->db->fetch('SELECT id FROM roles WHERE name = ? LIMIT 1', [$omsRoleName]);
+        if (!$roleRow) {
+            $roleRow = $this->db->fetch('SELECT id FROM roles WHERE name = ? LIMIT 1', ['sales']);
+        }
+        if (!$roleRow) {
+            return;
+        }
+        $roleId = (int)$roleRow['id'];
+
+        $existing = $this->db->fetch('SELECT id, name, role_id, is_active FROM users WHERE LOWER(email) = ? LIMIT 1', [$email]);
+        if (!$existing) {
+            // Random unguessable password hash: user signs in with Google (or admin sets a password in /admin/users).
+            $randomHash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
+            $active = array_key_exists('active', $values) ? ((bool)$values['active'] ? 1 : 0) : 1;
+            $this->db->execute(
+                'INSERT INTO users (email, password_hash, name, role_id, is_active) VALUES (?, ?, ?, ?, ?)',
+                [$email, $randomHash, $name, $roleId, $active]
+            );
+            return;
+        }
+
+        // Update name and role on existing OMS user (never let an admin accidentally deactivate themselves here).
+        $isSelf = $actorEmail !== null && strtolower(trim($actorEmail)) === $email;
+        $updates = ['name = ?'];
+        $params = [$name];
+        if (!$isSelf) {
+            $updates[] = 'role_id = ?';
+            $params[] = $roleId;
+        }
+        $params[] = (int)$existing['id'];
+        $this->db->execute('UPDATE users SET ' . implode(', ', $updates) . ' WHERE id = ?', $params);
+    }
+
     public function sync(array $state): array
     {
         $byEmail = [];
         foreach ($state['users'] as $member) {
             $email = strtolower((string)($member['email'] ?? ''));
-            if ($email !== '') {
+            if ($email !== '' && !in_array($email, self::EXCLUDED_SYSTEM_EMAILS, true)) {
                 $byEmail[$email] = $member;
             }
         }
         $users = [];
         foreach ($this->omsUsers() as $oms) {
+            $email = strtolower((string)$oms['email']);
+            if (in_array($email, self::EXCLUDED_SYSTEM_EMAILS, true)) {
+                continue;
+            }
             $role = $this->mapRole((string)$oms['role_name']);
             if ($role === null) {
                 continue;
             }
-            $email = strtolower((string)$oms['email']);
             $existing = $byEmail[$email] ?? null;
             $users[] = [
                 'id' => $existing['id'] ?? ('oms-' . $oms['id']),

@@ -34,6 +34,9 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.browser.customtabs.CustomTabColorSchemeParams;
+import androidx.browser.customtabs.CustomTabsIntent;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -150,10 +153,68 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        if (handleAuthIntent(getIntent())) {
+            return;
+        }
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
         } else {
             loadCrm();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAuthIntent(intent);
+    }
+
+    private boolean handleAuthIntent(@Nullable Intent intent) {
+        if (intent == null) {
+            return false;
+        }
+        Uri data = intent.getData();
+        if (data == null || !"jldcrm".equals(data.getScheme()) || !"auth".equals(data.getHost())) {
+            return false;
+        }
+        String token = data.getQueryParameter("token");
+        String error = data.getQueryParameter("error");
+        pageHadError = false;
+        errorView.setVisibility(View.GONE);
+        webView.setVisibility(View.VISIBLE);
+        if (token != null && !token.isEmpty()) {
+            webView.loadUrl("https://" + OMS_HOST + "/auth/google/app-exchange?token=" + Uri.encode(token));
+            return true;
+        }
+        if (error != null && !error.isEmpty()) {
+            webView.loadUrl("https://" + OMS_HOST + "/login?redirect=%2Fcrm&error=" + Uri.encode(error));
+            return true;
+        }
+        loadCrm();
+        return true;
+    }
+
+    private void openGoogleSignIn(Uri uri) {
+        Uri.Builder builder = uri.buildUpon();
+        if (uri.getQueryParameter("app") == null) {
+            builder.appendQueryParameter("app", "1");
+        }
+        if (uri.getQueryParameter("redirect") == null) {
+            builder.appendQueryParameter("redirect", "/crm");
+        }
+        Uri authUri = builder.build();
+        try {
+            CustomTabColorSchemeParams colors = new CustomTabColorSchemeParams.Builder()
+                    .setToolbarColor(ContextCompat.getColor(this, R.color.jld_primary))
+                    .build();
+            CustomTabsIntent customTabs = new CustomTabsIntent.Builder()
+                    .setDefaultColorSchemeParams(colors)
+                    .setShowTitle(true)
+                    .build();
+            customTabs.launchUrl(this, authUri);
+        } catch (Exception e) {
+            openExternal(authUri);
         }
     }
 
@@ -203,6 +264,7 @@ public class MainActivity extends AppCompatActivity {
                 || path.equals("/login")
                 || path.startsWith("/login/")
                 || path.equals("/logout")
+                || path.equals("/auth/google/app-exchange")
                 || path.startsWith("/api/")
                 || path.startsWith("/crm-workspace/")
                 || path.startsWith("/css/")
@@ -306,6 +368,11 @@ public class MainActivity extends AppCompatActivity {
                 return true;
             }
             if (isOmsHost(uri.getHost())) {
+                String path = uri.getPath() == null ? "" : uri.getPath();
+                if (path.equals("/auth/google") || path.equals("/auth/google/")) {
+                    openGoogleSignIn(uri);
+                    return true;
+                }
                 if (!isCrmOrAuthPath(uri)) {
                     view.loadUrl(START_URL);
                     return true;

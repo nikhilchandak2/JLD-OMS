@@ -412,6 +412,9 @@ $router->group('/api', function($router) {
 // Web Routes
 $router->get('/', 'WebController@dashboard');
 $router->get('/login', 'WebController@loginForm');
+$router->get('/auth/google', 'AuthController@googleRedirect');
+$router->get('/auth/google/callback', 'AuthController@googleCallback');
+$router->get('/auth/google/app-exchange', 'AuthController@googleAppExchange');
 $router->get('/dashboard', 'WebController@dashboard');
 $router->get('/orders', 'WebController@orders');
 $router->get('/orders/analytics', 'WebController@ordersAnalytics');
