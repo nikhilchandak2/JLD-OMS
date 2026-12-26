@@ -48,7 +48,7 @@ const filtered=k=>active(k).filter(scope);
 const activeFilters=()=>Object.values(filters).filter(x=>x!==""&&x!==false&&x!=null).length;
 const badge=(v)=>'<span class="badge '+(/overdue|urgent|rejected|lost|bad/i.test(v)?"red":/approved|regular|excellent|completed|resolved|successful/i.test(v)?"green":/pending|awaiting|high|trial|due today/i.test(v)?"amber":/progress|sample|active|review/i.test(v)?"blue":"gray")+'">'+h(v||"Unspecified")+'</span>';
 const dateBar=()=>'<div class="controls"><label class="select-btn">'+ic("calendar",16)+'<select aria-label="Dashboard date range" id="period">'+[["7","Last 7 days"],["30","Last 30 days"],["90","Last 90 days"],["0","All time"]].map(([v,l])=>'<option value="'+v+'" '+(+v===period?"selected":"")+'>'+l+'</option>').join("")+'</select>'+ic("down",13)+'</label>'+btn("Filters"+(activeFilters()?" · "+activeFilters():""),"filter","filter")+'</div>';
-function sidebar(){return '<aside class="sidebar"><div class="brand"><img src="/crm-workspace/favicon.svg" alt="" width="39" height="39"><div>JLD <b>Minerals</b><small>SALES WORKSPACE</small></div></div><nav>'+groups.map(([g,items])=>'<div class="navgroup"><div class="navlabel">'+g+'</div>'+items.filter(n=>(n[0]!=="Administration"||managed(user))&&(n[0]!=="Employee performance"||tracksEmployees(user))).map(([title,ico])=>'<button aria-label="'+title+'" title="'+title+'" class="navitem '+(title===page?"selected":"")+'" data-act="nav" data-page="'+title+'">'+ic(ico,18)+'<span>'+title+'</span></button>').join("")+'</div>').join("")+'</nav><div class="side-footer"><a class="workspace-switch" href="'+(window.JLD_OMS_HOME||"/dashboard")+'"><span class="ws-icon">'+ic("panel",18)+'</span><span>OMS operations<small>Orders, dispatch, accounts</small></span></a><button class="workspace-switch" aria-label="Switch workspace" title="Switch workspace" data-act="workspace"><span class="ws-icon">'+ic("cube",18)+'</span><span>'+ (mode==="demo"?"Demo workspace":"Live workspace")+'<small>Switch workspace</small></span>'+ic("down",14)+'</button><div class="identity"><span class="avatar">'+h(initials(user.name))+'</span><span>'+h(user.name)+'<small>'+h(user.role)+'</small></span></div></div></aside>'}
+function sidebar(){return '<aside class="sidebar"><div class="brand"><img src="/crm-workspace/favicon.svg" alt="" width="39" height="39"><div>JLD <b>Minerals</b><small>SALES WORKSPACE</small></div></div><nav>'+groups.map(([g,items])=>'<div class="navgroup"><div class="navlabel">'+g+'</div>'+items.filter(n=>(n[0]!=="Administration"||managed(user))&&(n[0]!=="Employee performance"||tracksEmployees(user))).map(([title,ico])=>'<button aria-label="'+title+'" title="'+title+'" class="navitem '+(title===page?"selected":"")+'" data-act="nav" data-page="'+title+'">'+ic(ico,18)+'<span>'+title+'</span></button>').join("")+'</div>').join("")+'</nav><div class="side-footer"><a class="workspace-switch" href="'+(window.JLD_OMS_HOME||"/dashboard")+'"><span class="ws-icon">'+ic("panel",18)+'</span><span>OMS operations<small>Orders, dispatch, accounts</small></span></a><button class="workspace-switch" aria-label="Sign out" title="Sign out" data-act="signout"><span class="ws-icon">'+ic("user",18)+'</span><span>Sign out<small>End OMS session</small></span></button><div class="identity"><span class="avatar">'+h(initials(user.name))+'</span><span>'+h(user.name)+'<small>'+h(user.role)+'</small></span></div></div></aside>'}
 function shell(body){const title=page;return sidebar()+'<div class="main"><header class="topbar"><button class="iconbtn mobile-menu" aria-label="Open navigation" data-act="menu">'+ic("menu")+'</button><div class="breadcrumb">'+ic("panel",17)+'<span class="crumb-brand">JLD Minerals</span><span class="crumb-workspace">Workspace</span>'+ic("right",12)+'<strong>'+h(title)+'</strong></div><div class="toptools">'+(mode==="demo"?btn(user.role==="Sales"?"Sales employee":user.role,"workspace","user","btn role-switch",'title="Switch demo perspective"'):"")+''+btn("Log activity","new","plus","btn primary head-log",'data-kind="activity"')+'<button class="search-top" data-act="global">'+ic("search",16)+'<span>Search workspace…</span><kbd>⌘ K</kbd></button><button class="bell" aria-label="Notifications" data-act="notifications">'+ic("bell",19)+(alerts().length?'<i></i>':'')+'</button></div></header><main class="content">'+body+'</main></div>'}
 function alerts(){return active().filter(r=>(r.kind==="task"&&openTask(r)&&(r.owner===user.id&&r.assignedBy||r.due<=today())||r.kind==="comment"&&r.mention===user.id||dueFollowup(r,today())))}
 function render(){if(!state)return;let body;if(activeRec&&record(state,activeRec)&&!record(state,activeRec).summaryOnly)body=detail(record(state,activeRec));else if(page==="Overview")body=overview();else if(page==="Team progress")body=teamProgress();else if(page==="Employee performance")body=employeePerformance();else if(page==="Knowledge Library")body=library();else if(page==="My Work")body=myWork();else if(page==="Administration")body=admin();else if(page==="Reports")body=reports();else body=listPage();$("#app").innerHTML=shell(body);document.title=(activeRec?record(state,activeRec)?.title:page)+" · JLD Minerals"}
@@ -217,9 +217,7 @@ async function readFile(id,preview){const f=state.files.find(v=>v.id===id);if(!f
 function drill(key){const d=drills[key];if(!d)return;page=kindsPage[d.kind]||"Customers";activeRec=null;screenTab=d.kind;subset=d.ids;subsetTitle=d.title;search="";pageNum=1;render();window.scrollTo(0,0)}
 document.addEventListener("click",async e=>{const el=e.target.closest("[data-act]");if(!el){if(e.target.classList.contains("shade"))dismissDialog();return}e.preventDefault();const a=el.dataset.act,id=el.dataset.id,k=el.dataset.kind,v=el.dataset.value;try{
  if(a==="new"&&k==="task"&&managed(user))formFor("task",{status:"Open"});else if(a==="selectNewOption")selectEntryOption(el.closest(".choice-add"));else if(a==="nav"){goPage(el.dataset.page);window.scrollTo(0,0)}else if(a==="close")dismissDialog();else if(a==="menu")document.querySelector(".sidebar").classList.toggle("shown");
- else if(a==="workspace")workspaceMenu();
- else if(a==="persona")await switchMode("demo",id);
- else if(a==="lock"){await switchMode("demo")}
+ else if(a==="signout")await signOutOms();
  else if(a==="employeeProfile"&&(state.trackingIds||[]).includes(id)){employeeId=id;employeeTab="activities";employeeType="";employeeLimit=20;goPage("Employee performance")}
  else if(a==="employeeTab"){employeeTab=el.dataset.key;employeeType="";employeeLimit=20;render()}
  else if(a==="employeeMore"){employeeLimit+=20;render()}
@@ -288,7 +286,11 @@ function accessScreen(phase,message){
  const setup=phase==="setup",waiting=phase==="pending";
  $("#app").innerHTML='<main class="access"><img src="/crm-workspace/favicon.svg" width="44" alt="JLD Minerals"><h1>Live workspace</h1><p>'+h(message||"Sign in with your OMS account to open the live CRM.")+'</p>'+
  '<a class="btn primary" target="_top" href="/login?redirect=/crm">Sign in to OMS</a> '+
- btn("Open demo","demo","","text-btn")+' <a class="text-btn" target="_top" href="'+(window.JLD_OMS_HOME||"/dashboard")+'">Back to OMS</a></main>';
+ '<a class="text-btn" target="_top" href="'+(window.JLD_OMS_HOME||"/dashboard")+'">Back to OMS</a></main>';
+}
+async function signOutOms(){
+ try{await fetch("/api/logout",{method:"POST",credentials:"same-origin",headers:{"X-CSRF-Token":window.JLD_CSRF||""}})}catch(_){}
+ window.location.href="/login?redirect=/crm";
 }
 async function unlock(form){
  const password=form.elements.password.value,otp=form.elements.otp.value.trim();
@@ -300,11 +302,7 @@ async function unlock(form){
   $("#otpField").hidden=false;form.elements.otp.required=true;form.elements.otp.focus();form.querySelector('button[type="submit"],button.primary').textContent="Verify and unlock";
  }
 }
-function workspaceMenu(){
- const demos=teamDemo(getDemo()).users.filter(p=>["Administrator","Sales manager","Sales"].includes(p.role)&&p.active);
- modal("Switch workspace",'<h3>Demo perspectives</h3>'+demos.map(p=>'<button class="choice" data-act="persona" '+idAttr(p.id)+'>'+ic("user")+'<span><strong>'+h(p.role==="Sales"?"Sales employee":p.role)+'</strong><small>'+h(p.name)+'</small></span></button>').join("")+
- '<h3>Live workspace</h3><button class="choice" data-act="live">'+ic("brief")+'<span><strong>Open my live account</strong><small>Individual sign-in and assigned records</small></span></button>'+(mode==="live"?btn("Lock my CRM","lock","check"):""));
-}
+function workspaceMenu(){}
 function customerPipeline(accounts){
  const buckets=customerStates.map(stage=>[stage,accounts.filter(c=>c.status===stage)]);
  const unknown=accounts.filter(c=>!customerStates.includes(c.status));if(unknown.length)buckets.push(["Unassessed",unknown]);
