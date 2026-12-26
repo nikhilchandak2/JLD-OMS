@@ -205,7 +205,7 @@ export function commit(s,u,cmd,now=new Date().toISOString(),completionTask=null)
  if(old){requireThat(old.customer===r.customer,"Linked customer cannot be changed.");requireThat(!old.archived||managed(u),"Archived record is read-only.")}
  if(r.grade)r.productId=s.settings.productIds?.[r.grade]||r.productId||null;
  if(r.lines)r.lines=r.lines.map(l=>({...l,...(s.settings.productIds?.[l.grade]?{productId:s.settings.productIds[l.grade]}:{})}));
- if(r.customer){const parent=record(s,r.customer);requireThat(parent?.kind==="customer"&&(canSee(s,u,parent)||completionTask?.customer===parent.id)&&!parent.archived,"Choose an accessible, active customer.")}
+ if(r.customer){const parent=record(s,r.customer);const hasAssignedTask=kind==="activity"&&s.records.some(t=>t.kind==="task"&&!t.archived&&!["Completed","Cancelled"].includes(t.status)&&t.customer===parent?.id&&t.owner===u.id);requireThat(parent?.kind==="customer"&&(canSee(s,u,parent)||completionTask?.customer===parent.id||hasAssignedTask)&&!parent.archived,"Choose an accessible, active customer.")}
  const account=kind==="customer"?r:record(s,r.customer);
  const supplied=typeof r.accountCountry==="string"?r.accountCountry.trim():"";
  delete r.accountCountry;
@@ -341,6 +341,32 @@ export function commit(s,u,cmd,now=new Date().toISOString(),completionTask=null)
   for(const person of cmd.people){
    const {title,designation,phone,email,whatsapp,notes}=person;
    commit(s,u,{values:{kind:"contact",customer:id,title,designation,phone,email,whatsapp,notes},duplicateConfirmed:cmd.duplicateConfirmed},now);
+  }
+ }
+ if(kind==="activity"&&!old&&!completionTask&&r.customer){
+  const actDay=(r.interaction||now).slice(0,10);
+  const cutoff=actDay>today?actDay:today;
+  const wanted=Array.isArray(cmd.completeTasks)?new Set(cmd.completeTasks):null;
+  const eligible=s.records.filter(t=>!t.archived&&t.customer===r.customer&&(t.owner===u.id||t.owner===r.owner||(t.kind==="support"&&t.by===u.id)||(wanted&&managed(u)))&&((t.kind==="task"&&!["Completed","Cancelled"].includes(t.status))||(["support","quotation"].includes(t.kind)&&dueFollowup(t,cutoff))));
+  const toComplete=eligible.filter(t=>wanted?wanted.has(t.id):(t.kind==="task"?(t.due&&t.due<=cutoff):true));
+  const completedIds=[];
+  for(const t of toComplete){
+   const before={...t};
+   if(t.kind==="task"){
+    Object.assign(t,{status:"Completed",completedAt:now,updated:now,version:t.version+1,completionActivity:id});
+    log(s,t,u,now,before,"Completed automatically with linked activity");
+    repeatEvaluation(t);
+   }else{
+    Object.assign(t,{followedUpDue:t.due,followupActivity:id,updated:now,version:t.version+1});
+    log(s,t,u,now,before,"Recorded activity for scheduled follow-up");
+   }
+   completedIds.push(t.id);
+  }
+  if(completedIds.length){
+   r.completedTasks=completedIds;
+   const first=record(s,completedIds[0]);
+   if(first?.kind==="task"&&!r.task)r.task=first.id;
+   else if(first&&!r.linked)r.linked=first.id;
   }
  }
  Object.assign(record(s,id),r);return id;
