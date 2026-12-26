@@ -19,6 +19,6 @@
     <div id="app"></div>
     <div id="overlay"></div>
     <div id="toast" role="status"></div>
-    <script type="module" src="/crm-workspace/ui.js?v=3"></script>
+    <script type="module" src="/crm-workspace/ui.js?v=4"></script>
 </body>
 </html>
